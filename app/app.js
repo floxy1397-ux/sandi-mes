@@ -1,0 +1,1370 @@
+// Sandi для Android, iPhone/iPad и браузера: тот же сервер и те же запросы, что у программы для Windows.
+"use strict";
+
+// Сервер Sandi. Если приложение открыто с сайта Netlify (так его ставят на iPhone/iPad), запросы идут на сервер владельца.
+const SANDI_SERVER = "https://entail-corned-sympathy.ngrok-free.dev";
+// На внешних бесплатных хостингах (Netlify, GitHub Pages, Cloudflare Pages) интерфейс статический,
+// поэтому API берём с нашего сервера. На своём сервере — тот же адрес (location.origin).
+const EXTERNAL_HOST = /\.(netlify\.app|github\.io|pages\.dev)$/.test(location.hostname);
+const API = window.SANDI_API || (EXTERNAL_HOST ? SANDI_SERVER : location.origin);
+// iPhone и iPad (новые iPad называют себя «Mac», но у них есть сенсорный экран)
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const STANDALONE = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+if (IOS) document.documentElement.classList.add("ios");
+// На iPhone клавиатура не уменьшает окно, а сдвигает его — подгоняем высоту под видимую часть, чтобы строка ввода была над клавиатурой.
+if (IOS && window.visualViewport) {
+  const vv = window.visualViewport, root = document.documentElement;
+  const fit = () => {
+    root.style.setProperty("--vvh", vv.height + "px");
+    root.style.setProperty("--vvt", vv.offsetTop + "px");
+    root.classList.toggle("kb", window.innerHeight - vv.height > 120); // клавиатура открыта
+  };
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit();
+}
+// Оболочка приложения хранится на устройстве — открывается быстро и без интернета (в приложении для Android не нужно)
+if (!window.SandiAndroid && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost"))
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+const STICKERS = ["😀","😂","🥰","😎","🤔","😭","😡","😴","👍","👎","👏","🙏","💪","🤝","🔥","✨","❤️","💙","💚","🎉","🎁","☕","🍕","🍰","🐱","🐶","🦊","🌈","⭐","🚀","✅","💯"];
+const REACTIONS = ["👍","❤️","🔥","😂","😮","😢","🎉","👎"];
+const GRADS = [["#3F48CC","#22B14C"],["#7C3AED","#EC4899"],["#F97316","#FACC15"],["#0EA5E9","#22D3EE"],["#EF4444","#F97316"],["#10B981","#84CC16"],["#1E293B","#64748B"],["#DB2777","#7C3AED"]];
+const AV_EMOJI = ["😀","😎","🥳","🤖","👻","🦊","🐼","🐱","🐶","🦁","🐸","🐧","🦄","🐙","🌸","🌈","⚡","🔥","⭐","🚀","🎮","🎧","⚽","🍕"];
+const SAVED_AVATAR = "emoji:🔖:#3F48CC:#22B14C";
+const native = window.SandiAndroid || window.SandiIOS || null; // мост к приложению Android или iPhone: уведомления, вибрация
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+
+// ---------------- запросы к серверу ----------------
+let token = store.get("token");
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+async function api(path, opts = {}) {
+  const headers = { "ngrok-skip-browser-warning": "1", ...(opts.headers || {}) };
+  if (token) headers.Authorization = "Bearer " + token;
+  let body = opts.body;
+  if (body !== undefined && !(body instanceof Blob) && !(body instanceof ArrayBuffer)) { headers["Content-Type"] = "application/json"; body = JSON.stringify(body); }
+  if ((body instanceof Blob || body instanceof ArrayBuffer) && !headers["Content-Type"])
+    headers["Content-Type"] = (body instanceof Blob && body.type) ? body.type : "application/octet-stream";
+  let r;
+  try { r = await fetch(API + path, { method: opts.method || (body !== undefined ? "POST" : "GET"), headers, body }); }
+  catch { throw new ApiError(0, "Нет связи с сервером Sandi. Проверьте интернет."); }
+  if (r.headers.get("Ngrok-Error-Code")) throw new ApiError(503, "Сервер Sandi сейчас не в сети. Попробуйте позже.");
+  if (r.status === 401 && token) { sessionExpired(); throw new ApiError(401, "Войдите снова"); }
+  const text = await r.text();
+  let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) throw new ApiError(r.status, typeof data === "string" && data ? data : r.status === 429 ? "Слишком много попыток. Подождите немного." : "Ошибка сервера (" + r.status + ")");
+  return data;
+}
+const post = (p, b = {}) => api(p, { method: "POST", body: b });
+const del = (p) => api(p, { method: "DELETE" });
+
+// файлы (аватарки, голосовые, кружки) скачиваются с ключом входа и кэшируются
+const mediaCache = new Map();
+function mediaUrl(id) {
+  if (!mediaCache.has(id)) mediaCache.set(id, fetch(API + "/media/" + id, { headers: { Authorization: "Bearer " + token, "ngrok-skip-browser-warning": "1" } })
+    .then(r => r.ok ? r.blob() : Promise.reject()).then(b => URL.createObjectURL(b)).catch(() => { mediaCache.delete(id); return null; }));
+  return mediaCache.get(id);
+}
+
+// ---------------- общее состояние ----------------
+let me = null;             // {username, email, avatar, hasPassword}
+let badges = { developers: [], managers: [], channels: [] };
+const chats = new Map();   // ключ → чат: "name" (личный), "#g1" (группа), "#c1" (канал)
+let current = null;        // открытый чат
+let msgs = [];             // сообщения открытого чата
+let hub = null;
+
+// ---------------- мелочи интерфейса ----------------
+function toast(title, text, opts = {}) {
+  const el = document.createElement("div");
+  el.className = "toast" + (opts.err ? " err" : "");
+  el.innerHTML = (opts.avatar !== undefined ? avatarHtml(opts.avatar, opts.name || title, 40) : "") + `<div class="tx"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ""}</div>`;
+  if (opts.onClick) el.onclick = () => { opts.onClick(); el.remove(); };
+  $("#toasts").appendChild(el);
+  while ($("#toasts").children.length > 3) $("#toasts").firstChild.remove();
+  setTimeout(() => { el.classList.add("hide"); setTimeout(() => el.remove(), 350); }, opts.ms || 4500);
+}
+const errToast = (e) => toast(e.message || "Ошибка", "", { err: true });
+function hashOf(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) | 0; return Math.abs(h); }
+function avatarHtml(avatar, name, size, online) {
+  const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * .45)}px`;
+  let inner, bg;
+  const m = /^emoji:(.+):(#[0-9A-Fa-f]{6}):(#[0-9A-Fa-f]{6})$/.exec(avatar || "");
+  const img = /^img:([0-9a-f]{32})$/.exec(avatar || "");
+  if (m) { inner = esc(m[1]); bg = `linear-gradient(135deg,${m[2]},${m[3]})`; }
+  else {
+    const g = GRADS[hashOf(name) % GRADS.length];
+    inner = esc((String(name || "?").replace(/^[@#]/, "")[0] || "?").toUpperCase());
+    bg = `linear-gradient(135deg,${g[0]},${g[1]})`;
+  }
+  const dataImg = img ? ` data-img="${img[1]}"` : "";
+  return `<span class="av-wrap"><span class="av" style="${st};background:${bg}"${dataImg}>${inner}</span>${online ? '<i class="on"></i>' : ""}</span>`;
+}
+// подставить фото в аватарки, у которых оно есть
+function fillImages(root = document) {
+  root.querySelectorAll(".av[data-img]").forEach(async el => {
+    const id = el.dataset.img; el.removeAttribute("data-img");
+    const url = await mediaUrl(id); if (url) el.innerHTML = `<img src="${url}" alt="">`;
+  });
+}
+const tick = (tip) => `<span class="tick" title="${esc(tip)}">✓</span>`;
+function badgeFor(c) {
+  if (c.type === "channel" && badges.channels.includes(c.id)) return tick("Официальный канал");
+  if (c.type === "user" && !c.saved && badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase())) return tick("Официальный аккаунт разработчика");
+  if (c.type === "user" && !c.saved && (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase())) return tick("Менеджер Sandi");
+  return "";
+}
+function parseDate(s) { return s ? new Date(s) : null; }
+function timeOf(s) {
+  const d = parseDate(s); if (!d) return "";
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "вчера";
+  return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+}
+const hm = (s) => parseDate(s)?.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) || "";
+function dayLabel(d) {
+  const now = new Date(); const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return "сегодня";
+  if (d.toDateString() === y.toDateString()) return "вчера";
+  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+function lastSeenText(online, lastSeen) {
+  if (online) return "в сети";
+  const d = parseDate(lastSeen); if (!d) return "не в сети";
+  const min = Math.round((Date.now() - d) / 60000);
+  if (min < 1) return "был(а) только что";
+  if (min < 60) return `был(а) ${min} мин назад`;
+  return "был(а) " + (d.toDateString() === new Date().toDateString() ? "в " + hm(lastSeen) : timeOf(lastSeen));
+}
+function preview(kind, text, fromMe) {
+  const p = fromMe ? "Вы: " : "";
+  if (kind === "voice") return p + "🎤 Голосовое сообщение";
+  if (kind === "circle") return p + "⭕ Видеосообщение";
+  if (kind === "photo") return p + "📷 Фото";
+  if (kind === "video") return p + "🎬 Видео";
+  if (kind === "file") return p + "📎 " + (text.split("|")[1] || "Файл");
+  if (kind === "gift") return p + "🎁 " + (text.split("|")[1] || "Подарок");
+  if (kind === "sticker") return p + text + " Стикер";
+  return p + (text || "").replace(/\s+/g, " ");
+}
+function linkify(s) { return esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
+function vibrate(ms = 30) { try { native ? native.vibrate(ms) : navigator.vibrate?.(ms); } catch {} }
+
+// ---------------- вход ----------------
+const steps = ["loginForm", "emailForm", "codeForm", "nameForm", "passForm"];
+let pendingEmail = "", resendAt = 0, flowNeedsPassword = false;
+function showStep(id) { steps.forEach(s => $("#" + s).classList.toggle("hidden", s !== id)); say(""); }
+function say(text, ok) { const m = $("#authMsg"); m.textContent = text || ""; m.classList.toggle("ok", !!ok); }
+async function busy(form, fn) {
+  const b = form.querySelector("button[type=submit]"); b.disabled = true;
+  try { await fn(); } catch (e) { say(e.message); } finally { b.disabled = false; }
+}
+function showAuth() {
+  $("#auth").classList.remove("hidden"); $("#main").classList.add("hidden");
+  showStep("loginForm"); $("#loginEmail").value = store.get("email") || "";
+}
+$("#loginForm").onsubmit = (e) => { e.preventDefault(); busy(e.target, async () => {
+  const email = $("#loginEmail").value.trim();
+  const r = await post("/auth/login", { email, password: $("#loginPass").value });
+  store.set("email", email); await afterLogin(r);
+}); };
+$("#registerLink").onclick = (e) => { e.preventDefault(); $("#emailTitle").textContent = "Регистрация"; $("#codeEmail").value = $("#loginEmail").value; showStep("emailForm"); };
+$("#forgotLink").onclick = (e) => { e.preventDefault(); $("#emailTitle").textContent = "Восстановление пароля"; $("#codeEmail").value = $("#loginEmail").value; flowNeedsPassword = true; showStep("emailForm"); };
+document.querySelectorAll(".toLogin").forEach(a => a.onclick = (e) => { e.preventDefault(); flowNeedsPassword = false; showStep("loginForm"); });
+async function requestCode(email) {
+  await post("/auth/request-code", { email });
+  pendingEmail = email; resendAt = Date.now() + 60000; store.set("email", email);
+  $("#codeTo").textContent = email; $("#codeInput").value = ""; showStep("codeForm"); say("Код отправлен", true);
+  setTimeout(() => $("#codeInput").focus(), 200);
+}
+$("#emailForm").onsubmit = (e) => { e.preventDefault(); busy(e.target, () => requestCode($("#codeEmail").value.trim())); };
+$("#resendLink").onclick = async (e) => {
+  e.preventDefault();
+  const left = Math.ceil((resendAt - Date.now()) / 1000);
+  if (left > 0) return say(`Новый код можно запросить через ${left} с`);
+  try { await requestCode(pendingEmail); } catch (er) { say(er.message); }
+};
+$("#codeInput").oninput = (e) => { e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6); if (e.target.value.length === 6) $("#codeForm").requestSubmit(); };
+$("#codeForm").onsubmit = (e) => { e.preventDefault(); busy(e.target, async () => {
+  const code = $("#codeInput").value.trim();
+  if (code.length !== 6) throw new Error("Введите 6 цифр из письма");
+  const r = await post("/auth/verify", { email: pendingEmail, code });
+  if (!r.hasPassword || flowNeedsPassword) flowNeedsPassword = true;
+  await afterLogin(r);
+}); };
+$("#nameForm").onsubmit = (e) => { e.preventDefault(); busy(e.target, async () => {
+  await post("/me/username", { username: $("#nameInput").value.trim().replace(/^@/, "") });
+  if (flowNeedsPassword) return showStep("passForm");
+  await startMain();
+}); };
+$("#passForm").onsubmit = (e) => { e.preventDefault(); busy(e.target, async () => {
+  await post("/me/password", { password: $("#newPass").value });
+  flowNeedsPassword = false; toast("Пароль сохранён", "Теперь можно входить по почте и паролю"); await startMain();
+}); };
+$("#skipPass").onclick = (e) => { e.preventDefault(); flowNeedsPassword = false; startMain(); };
+
+async function afterLogin(r) {
+  token = r.token; store.set("token", token);
+  if (!r.hasUsername) return showStep("nameForm");
+  if (flowNeedsPassword) return showStep("passForm");
+  await startMain();
+}
+function sessionExpired() {
+  token = null; store.set("token", null);
+  native?.setSession?.("", "");
+  try { hub?.stop(); } catch {} hub = null;
+  showAuth(); say("Сессия закончилась — войдите снова");
+}
+
+// ---------------- главный экран ----------------
+async function startMain() {
+  me = await api("/me");
+  if (!me.username) { $("#auth").classList.remove("hidden"); return showStep("nameForm"); }
+  $("#auth").classList.add("hidden"); $("#main").classList.remove("hidden");
+  $("#meBtn").innerHTML = avatarHtml(me.avatar, me.username, 40); fillImages($("#meBtn"));
+  api("/badges").then(b => { badges = b || badges; renderList(); }).catch(() => {});
+  await loadChats();
+  connectHub();
+  native?.setSession?.(token, API); // приложение Android ждёт новые сообщения в фоне с этим входом
+  // открыть чат, если Sandi запустили нажатием на уведомление
+  const fromUrl = new URLSearchParams(location.search).get("open");
+  if (fromUrl) history.replaceState(null, "", location.pathname);
+  const want = native?.takeOpenChat?.() || fromUrl; if (want && chats.has(want)) openChat(want);
+  setupPush();
+}
+navigator.serviceWorker?.addEventListener("message", (e) => { const k = e.data?.open; if (k && chats.has(k)) { closeSheet?.(); openChat(k); } });
+
+function chatOf(key) { return chats.get(key); }
+async function loadChats() {
+  const [people, groups, channels] = await Promise.all([
+    api("/chats").catch(e => { if (e.status === 401) throw e; return []; }),
+    api("/groups").catch(() => []),
+    api("/channels").catch(() => []),
+  ]);
+  const seen = new Set();
+  const upsert = (key, data) => { seen.add(key); const old = chats.get(key) || {}; chats.set(key, Object.assign(old, data, { key })); };
+  for (const c of people || []) upsert(c.username, {
+    type: "user", username: c.username, title: c.username, avatar: c.avatar, online: c.online, lastSeen: c.lastSeen, gifts: c.displayGifts || "",
+    saved: c.username.toLowerCase() === me.username.toLowerCase(), lastAt: c.lastAt,
+    preview: preview(c.lastKind, c.lastText, c.lastFromMe && c.username.toLowerCase() !== me.username.toLowerCase()),
+    unread: current?.key === c.username && !document.hidden ? 0 : c.unread });
+  for (const g of groups || []) upsert("#g" + g.id, {
+    type: "group", id: g.id, title: g.title, avatar: `emoji:👥:${GRADS[g.id % GRADS.length][0]}:${GRADS[g.id % GRADS.length][1]}`, members: g.members,
+    lastAt: g.lastAt, preview: g.lastText == null ? `Участников: ${g.members}` : (g.lastFrom && g.lastFrom !== me.username ? g.lastFrom + ": " : g.lastFrom === me.username ? "Вы: " : "") + preview(g.lastKind || "text", g.lastText, false),
+    unread: current?.key === "#g" + g.id ? 0 : g.unread });
+  for (const c of channels || []) upsert("#c" + c.id, {
+    type: "channel", id: c.id, title: c.title, avatar: c.avatar, username: c.username, subscribers: c.subscribers, role: c.role, muted: c.muted,
+    lastAt: c.lastAt, preview: c.lastText == null ? "Канал создан" : "📢 " + preview(c.lastKind || "text", c.lastText, false),
+    unread: current?.key === "#c" + c.id ? 0 : c.unread });
+  // «Избранное» есть всегда
+  const savedKey = me.username;
+  if (!seen.has(savedKey)) upsert(savedKey, { type: "user", username: me.username, saved: true, lastAt: null, preview: "Заметки и сохранённые сообщения", unread: 0 });
+  const s = chats.get(savedKey); Object.assign(s, { title: "Избранное", avatar: SAVED_AVATAR, saved: true, online: false });
+  for (const k of [...chats.keys()]) if (!seen.has(k) && k !== current?.key) chats.delete(k);
+  renderList();
+}
+let listTimer = 0;
+const reloadChatsSoon = () => { clearTimeout(listTimer); listTimer = setTimeout(() => loadChats().catch(() => {}), 350); };
+
+function sortedChats() {
+  return [...chats.values()].filter(c => c.type).sort((a, b) => {
+    if (a.saved && !a.lastAt) return -1; if (b.saved && !b.lastAt) return 1;
+    return (parseDate(b.lastAt) || 0) - (parseDate(a.lastAt) || 0);
+  });
+}
+function itemHtml(c, extra = "") {
+  const unread = c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread > 99 ? "99+" : c.unread}</span>` : "";
+  return `<button class="item${current?.key === c.key ? " sel" : ""}" data-key="${esc(c.key)}">
+    ${avatarHtml(c.avatar, c.title, 52, c.type === "user" && !c.saved && c.online)}
+    <span class="mid"><span class="t"><span>${esc(c.title)}</span>${badgeFor(c)}${c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : ""}</span><span class="p">${esc(extra || c.preview || "")}</span></span>
+    <span class="r"><span class="time">${timeOf(c.lastAt)}</span>${unread}</span></button>`;
+}
+function renderList() {
+  const list = $("#list");
+  const items = sortedChats();
+  list.innerHTML = items.length ? items.map(c => itemHtml(c)).join("") : `<p class="sect">Чатов пока нет — найдите друга через поиск</p>`;
+  fillImages(list);
+  const total = items.reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0);
+  document.title = total ? `(${total}) Sandi` : "Sandi";
+}
+$("#list").onclick = (e) => { const b = e.target.closest(".item"); if (b) openChat(b.dataset.key); };
+
+// поиск людей и публичных каналов
+let searchTimer = 0, searchFound = {};
+$("#search").oninput = () => {
+  clearTimeout(searchTimer);
+  const q = $("#search").value.trim();
+  if (!q) { $("#results").classList.add("hidden"); $("#list").classList.remove("hidden"); return; }
+  searchTimer = setTimeout(() => runSearch(q), 250);
+};
+async function runSearch(q) {
+  const box = $("#results");
+  $("#list").classList.add("hidden"); box.classList.remove("hidden");
+  if (/^\+[A-Za-z0-9]{6,}$/.test(q)) { // приглашение в частный канал
+    try { const ch = await api("/channels/invite/" + encodeURIComponent(q.slice(1))); searchFound = { ["invite:" + q.slice(1)]: ch };
+      box.innerHTML = `<p class="sect">Приглашение в канал</p>` + itemHtml({ key: "invite:" + q.slice(1), type: "channel", id: ch.id, title: ch.title, avatar: ch.avatar }, `${ch.subscribers} подписчиков · нажмите, чтобы вступить`);
+    } catch (e) { box.innerHTML = `<p class="sect">${esc(e.message)}</p>`; }
+    return fillImages(box);
+  }
+  const clean = q.replace(/^@/, "");
+  const [users, chans] = await Promise.all([
+    clean.length >= 2 ? api("/users/search?q=" + encodeURIComponent(clean)).catch(() => []) : [],
+    clean.length >= 2 ? api("/channels/search?q=" + encodeURIComponent(clean)).catch(() => []) : [],
+  ]);
+  if ($("#search").value.trim() !== q) return;
+  searchFound = {};
+  let html = "";
+  const local = sortedChats().filter(c => c.title.toLowerCase().includes(clean.toLowerCase()));
+  if (local.length) html += `<p class="sect">Ваши чаты</p>` + local.map(c => itemHtml(c)).join("");
+  const people = (users || []).filter(u => !chats.has(u) && u.toLowerCase() !== me.username.toLowerCase());
+  if (people.length) html += `<p class="sect">Люди</p>` + people.map(u => itemHtml({ key: u, type: "user", username: u, title: u }, "@" + u)).join("");
+  const ch = (chans || []).filter(c => !chats.has("#c" + c.id));
+  ch.forEach(c => searchFound["#c" + c.id] = c);
+  if (ch.length) html += `<p class="sect">Каналы</p>` + ch.map(c => itemHtml({ key: "#c" + c.id, type: "channel", id: c.id, title: c.title, avatar: c.avatar }, `@${c.username} · ${c.subscribers} подписчиков`)).join("");
+  box.innerHTML = html || `<p class="sect">Ничего не нашлось</p>`;
+  fillImages(box);
+}
+$("#results").onclick = async (e) => {
+  const b = e.target.closest(".item"); if (!b) return;
+  const key = b.dataset.key;
+  if (key.startsWith("invite:")) {
+    try { const r = await post("/channels/invite/" + encodeURIComponent(key.slice(7)) + "/join"); clearSearch(); await loadChats(); openChat("#c" + r.id); } catch (er) { errToast(er); }
+    return;
+  }
+  if (!chats.has(key)) {
+    const f = searchFound[key];
+    if (key.startsWith("#c") && f) chats.set(key, { key, type: "channel", id: f.id, title: f.title, avatar: f.avatar, username: f.username, subscribers: f.subscribers, role: null, preview: "", lastAt: null, temp: true });
+    else chats.set(key, { key, type: "user", username: key, title: key, preview: "", lastAt: null, temp: true });
+  }
+  clearSearch(); openChat(key);
+};
+function clearSearch() { $("#search").value = ""; $("#results").classList.add("hidden"); $("#list").classList.remove("hidden"); }
+
+// ---------------- открытый чат ----------------
+function msgsPath(c) { return c.type === "channel" ? `/channels/${c.id}/posts` : c.type === "group" ? `/groups/${c.id}/messages` : `/messages/${encodeURIComponent(c.username)}`; }
+function readPath(c) { return c.type === "channel" ? `/channels/${c.id}/read` : c.type === "group" ? `/groups/${c.id}/read` : `/messages/${encodeURIComponent(c.username)}/read`; }
+function normalize(c, m) {
+  if (c.type === "channel") return { id: m.id, from: m.author, text: m.text, kind: m.kind, sentAt: m.sentAt, mine: false, post: m };
+  if (c.type === "group") return { id: m.id, from: m.from, text: m.text, kind: m.kind, sentAt: m.sentAt, mine: m.from === me.username };
+  return { id: m.id, from: m.from, text: m.text, kind: m.kind, sentAt: m.sentAt, mine: m.from.toLowerCase() === me.username.toLowerCase(), read: m.read };
+}
+let openSeq = 0, loadingOlder = false, noMore = false, channelInfo = null;
+async function openChat(key, fromHistory) {
+  let c = chats.get(key);
+  if (!c) { await loadChats().catch(() => {}); c = chats.get(key); if (!c) return; }
+  const seq = ++openSeq;
+  current = c; msgs = []; noMore = false; channelInfo = null;
+  removeNotifications(key);
+  document.body.classList.add("in-chat");
+  if (!fromHistory && !history.state?.chat) history.pushState({ chat: key }, "");
+  $("#emptyChat").classList.add("hidden");
+  ["#chatHead", "#msgs"].forEach(s => $(s).classList.remove("hidden"));
+  $("#stickers").classList.add("hidden"); $("#pinned").classList.add("hidden");
+  $("#msgsInner").innerHTML = "";
+  renderHead(); renderList(); updateComposer();
+  try {
+    if (c.type === "channel") { channelInfo = await api(`/channels/${c.id}`); if (seq !== openSeq) return; c.role = channelInfo.role; c.muted = channelInfo.muted; renderHead(); updateComposer(); renderPinned(); }
+    const list = await api(msgsPath(c));
+    if (seq !== openSeq) return;
+    msgs = (list || []).map(m => normalize(c, m));
+    noMore = msgs.length < 50;
+    renderMsgs(true);
+    markRead();
+    if (c.type === "user" && !c.saved) api("/users/" + encodeURIComponent(c.username)).then(p => { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; renderHead(); }).catch(() => {});
+  } catch (e) { errToast(e); }
+}
+function closeChat() {
+  current = null; document.body.classList.remove("in-chat");
+  $("#emptyChat").classList.remove("hidden");
+  ["#chatHead", "#msgs", "#composer", "#subbar", "#recbar", "#stickers", "#pinned"].forEach(s => $(s).classList.add("hidden"));
+  renderList();
+}
+window.addEventListener("popstate", () => { if (closeSheet()) { history.pushState(history.state, ""); return; } if (current) closeChat(); });
+$("#backBtn").onclick = () => history.state?.chat ? history.back() : closeChat();
+
+function renderHead() {
+  const c = current; if (!c) return;
+  $("#chatAv").outerHTML = `<span class="av" id="chatAv"></span>`;
+  $("#chatAv").outerHTML = avatarHtml(c.avatar, c.title, 42).replace('<span class="av-wrap">', '<span class="av-wrap" id="chatAv">');
+  fillImages($("#chatHead"));
+  $("#chatTitle").innerHTML = esc(c.title) + badgeFor(c) + (c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "");
+  const st = $("#chatStatus"); st.classList.remove("online");
+  if (c.saved) st.textContent = "заметки — видите только вы";
+  else if (c.type === "group") st.textContent = `${c.members || ""} участников`.trim();
+  else if (c.type === "channel") st.textContent = `${channelInfo?.subscribers ?? c.subscribers ?? ""} подписчиков` + (channelInfo?.username ? " · @" + channelInfo.username : " · частный канал");
+  else { st.textContent = lastSeenText(c.online, c.lastSeen); st.classList.toggle("online", !!c.online); }
+  const person = c.type === "user" && !c.saved;
+  $("#audioCallBtn").classList.toggle("hidden", !person);
+  $("#videoCallBtn").classList.toggle("hidden", !person);
+}
+function renderPinned() {
+  const p = channelInfo?.pinned, box = $("#pinned");
+  if (!p) return box.classList.add("hidden");
+  box.innerHTML = `📌 <span>${esc(p.kind === "text" ? p.text : preview(p.kind, p.text))}</span>`;
+  box.classList.remove("hidden");
+  box.onclick = () => document.querySelector(`[data-id="${p.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function updateComposer() {
+  const c = current;
+  const canWrite = c.type !== "channel" || c.role === "owner" || c.role === "admin";
+  $("#composer").classList.toggle("hidden", !canWrite);
+  $("#recbar").classList.add("hidden");
+  $("#subbar").classList.toggle("hidden", canWrite);
+  if (!canWrite) $("#subBtn").textContent = c.role ? (c.muted ? "🔔 Включить уведомления" : "🔕 Выключить уведомления") : "Подписаться";
+  updateSendIcon();
+}
+$("#subBtn").onclick = async () => {
+  const c = current;
+  try {
+    if (!c.role) { await post(`/channels/${c.id}/join`); c.role = "sub"; c.temp = false; toast("Вы подписались", c.title); reloadChatsSoon(); }
+    else { await post(`/channels/${c.id}/mute`, { muted: !c.muted }); c.muted = !c.muted; }
+    updateComposer();
+  } catch (e) { errToast(e); }
+};
+
+function bubbleHtml(m, prev) {
+  const c = current;
+  let html = "";
+  const d = parseDate(m.sentAt);
+  if (!prev || parseDate(prev.sentAt).toDateString() !== d.toDateString()) html += `<div class="day">${dayLabel(d)}</div>`;
+  const status = c.type === "user" && m.mine && !c.saved ? (m.read ? " ✓✓" : " ✓") : "";
+  const meta = `<span class="meta">${m.post?.editedAt ? "изм. " : ""}${hm(m.sentAt)}${status}</span>`;
+  const from = c.type === "group" && !m.mine && (!prev || prev.from !== m.from || html) ? `<div class="from">${esc(m.from)}</div>` : "";
+  let body, cls = "b" + (m.mine ? " me" : "") + (m.post ? " post" : "");
+  if (m.kind === "sticker") { cls += " sticker"; body = esc(m.text); }
+  else if (m.kind === "voice") { const [id, sec] = m.text.split("|"); body = `<div class="voice" data-voice="${id}"><button class="play">▶</button><span class="bar"><i></i></span><span class="dur">${fmtSec(+sec)}</span></div>`; }
+  else if (m.kind === "circle") { const [id] = m.text.split("|"); cls += " circle-b"; body = `<div class="circle" data-circle="${id}"><span class="play">▶</span></div>`; }
+  else if (m.kind === "photo") { const [id] = m.text.split("|"); body = `<div class="media ph" data-photo="${id}"><span class="play">📷</span></div>`; }
+  else if (m.kind === "video") { const [id] = m.text.split("|"); body = `<div class="media vd" data-video="${id}"><span class="play">▶</span></div>`; }
+  else if (m.kind === "file") { const parts = m.text.split("|"); body = `<div class="media fl" data-file="${parts[0]}" data-name="${esc(parts[1] || "файл")}"><span class="play">📎</span><span class="fname">${esc(parts[1] || "файл")}</span></div>`; }
+  else if (m.kind === "gift") { const gp = m.text.split("|"); const pr = +(gp[2] || 0); const r = giftRarity(pr); cls += " gift-b"; body = `<div class="gift-card" style="--g1:${r[1]};--g2:${r[2]}"><span class="g-emoji">${esc(gp[0])}</span><span class="g-title">${esc(gp[1] || "Подарок")}</span><span class="g-rar">${esc(r[0])} · ${pr}</span></div>`; }
+  else body = linkify(m.text);
+  let foot = "";
+  if (m.post) {
+    const p = m.post;
+    const reacts = p.reactions.map(r => `<button data-react="${esc(r.emoji)}" class="${r.emoji === p.myReaction ? "mine" : ""}">${esc(r.emoji)} ${r.count}</button>`).join("");
+    foot = (reacts ? `<div class="reacts">${reacts}</div>` : "") +
+      `<div class="post-foot">${channelInfo?.comments !== false ? `<button class="cm" data-comments="${p.id}">💬 ${p.comments ? p.comments + " коммент." : "Комментировать"}</button>` : "<span></span>"}<span>${p.author ? esc(p.author) + " · " : ""}👁 ${p.views} · ${p.editedAt ? "изм. " : ""}${hm(m.sentAt)}</span></div>`;
+    return html + `<div class="${cls}" data-id="${m.id}">${from}${body}${foot}</div>`;
+  }
+  return html + `<div class="${cls}" data-id="${m.id}">${from}${body}${m.kind === "circle" ? "" : meta}${m.kind === "circle" ? `<span class="meta" style="float:none;display:block;text-align:center">${hm(m.sentAt)}${status}</span>` : ""}</div>`;
+}
+const fmtSec = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.floor((s || 0) % 60)).padStart(2, "0")}`;
+function renderMsgs(toBottom) {
+  const box = $("#msgs"), inner = $("#msgsInner");
+  const fromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+  inner.innerHTML = msgs.length ? msgs.map((m, i) => bubbleHtml(m, msgs[i - 1])).join("") :
+    `<div class="day">${current.saved ? "Пишите сюда заметки — их видите только вы" : current.type === "channel" ? "В канале пока нет постов" : "Сообщений пока нет — напишите первым 👋"}</div>`;
+  if (toBottom || fromBottom < 120) box.scrollTop = box.scrollHeight;
+  if (current.type === "channel" && current.role) {
+    const ids = msgs.slice(-50).map(m => m.id);
+    if (ids.length) post(`/channels/${current.id}/view`, { ids }).catch(() => {});
+  }
+}
+function appendMsg(m) {
+  if (msgs.some(x => x.id === m.id)) return replaceMsg(m);
+  msgs.push(m); renderMsgs(m.mine);
+}
+function replaceMsg(m) { const i = msgs.findIndex(x => x.id === m.id); if (i >= 0) { msgs[i] = m; renderMsgs(); } }
+$("#msgs").onscroll = async () => {
+  const box = $("#msgs");
+  if (box.scrollTop > 60 || loadingOlder || noMore || !msgs.length || !current) return;
+  loadingOlder = true;
+  const c = current, h = box.scrollHeight;
+  try {
+    const older = (await api(msgsPath(c) + "?before=" + msgs[0].id)).map(m => normalize(c, m));
+    if (c !== current) return;
+    noMore = older.length < 50;
+    msgs = older.concat(msgs); renderMsgs();
+    box.scrollTop = box.scrollHeight - h;
+  } catch {} finally { loadingOlder = false; }
+};
+function markRead() {
+  const c = current; if (!c || document.hidden) return;
+  if (c.unread) { c.unread = 0; renderList(); }
+  if (c.temp && c.type === "channel" && !c.role) return;
+  post(readPath(c)).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { markRead(); if (hub?.state !== "Connected") connectHub(); if (me) loadStories(); } });
+
+// клики внутри переписки: голосовые, кружки, реакции, комментарии
+$("#msgsInner").onclick = (e) => {
+  const v = e.target.closest("[data-voice]"); if (v) return playVoice(v);
+  const ci = e.target.closest("[data-circle]"); if (ci) return playCircle(ci);
+  const ph = e.target.closest("[data-photo]"); if (ph) return loadPhoto(ph);
+  const vd = e.target.closest("[data-video]"); if (vd) return loadVideo(vd);
+  const fl = e.target.closest("[data-file]"); if (fl) return downloadFile(fl);
+  const r = e.target.closest("[data-react]"); if (r) return react(+r.closest("[data-id]").dataset.id, r.dataset.react);
+  const cm = e.target.closest("[data-comments]"); if (cm) return openComments(+cm.dataset.comments);
+  const b = e.target.closest(".b"); if (b && !e.target.closest("a")) { if (pressJustOpened) return; return bubbleMenu(b, e); }
+};
+// удержание сообщения пальцем: открываем меню, а не стандартное выделение текста
+let pressTimer = 0, pressPos = null, pressJustOpened = false;
+$("#msgsInner").addEventListener("touchstart", (e) => {
+  const b = e.target.closest(".b"); if (!b) return;
+  const t0 = e.touches[0]; pressPos = { x: t0.clientX, y: t0.clientY };
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => {
+    const m = msgs.find(x => x.id === +b.dataset.id); if (!m) return;
+    pressJustOpened = true; vibrate(15); openMsgSheet(m);
+    setTimeout(() => { pressJustOpened = false; }, 600);
+  }, 420);
+}, { passive: true });
+$("#msgsInner").addEventListener("touchmove", (e) => {
+  if (!pressPos) return;
+  const t0 = e.touches[0];
+  if (Math.abs(t0.clientX - pressPos.x) > 12 || Math.abs(t0.clientY - pressPos.y) > 12) { clearTimeout(pressTimer); pressPos = null; }
+}, { passive: true });
+["touchend", "touchcancel"].forEach(ev => $("#msgsInner").addEventListener(ev, () => { clearTimeout(pressTimer); pressPos = null; }));
+$("#msgsInner").addEventListener("contextmenu", (e) => {
+  const b = e.target.closest(".b"); if (!b) return;
+  e.preventDefault();
+  const m = msgs.find(x => x.id === +b.dataset.id); if (m) openMsgSheet(m);
+});
+let playing = null;
+async function playVoice(el) {
+  const btn = el.querySelector(".play"), bar = el.querySelector(".bar i");
+  if (playing?.el === el) { playing.audio.paused ? playing.audio.play() : playing.audio.pause(); return; }
+  playing?.audio.pause();
+  btn.textContent = "…";
+  const url = await mediaUrl(el.dataset.voice);
+  if (!url) { btn.textContent = "▶"; return toast("Не удалось загрузить голосовое", "", { err: true }); }
+  const audio = new Audio(url);
+  playing = { el, audio };
+  audio.onplay = () => btn.textContent = "❚❚";
+  audio.onpause = () => btn.textContent = "▶";
+  audio.ontimeupdate = () => { if (audio.duration) bar.style.width = (audio.currentTime / audio.duration * 100) + "%"; };
+  audio.onended = () => { btn.textContent = "▶"; bar.style.width = "0"; playing = null; };
+  // если браузер не смог проиграть (бывает с длинными файлами на телефонах) — показываем встроенный плеер
+  audio.onerror = () => { playing = null; el.innerHTML = `<audio controls preload="metadata" src="${url}" style="width:100%"></audio>`; };
+  audio.play().catch(() => { el.innerHTML = `<audio controls preload="metadata" src="${url}" style="width:100%"></audio>`; });
+}
+async function playCircle(el) {
+  const v = el.querySelector("video");
+  if (v) { v.paused ? v.play() : v.pause(); return; }
+  el.querySelector(".play").textContent = "…";
+  const url = await mediaUrl(el.dataset.circle);
+  if (!url) { el.querySelector(".play").textContent = "▶"; return; }
+  el.innerHTML = `<video src="${url}" playsinline autoplay></video>`;
+  const vid = el.querySelector("video");
+  vid.onended = () => { vid.currentTime = 0; };
+}
+// Фото, видео и файлы: файл лежит на сервере, показываем его при нажатии
+async function loadPhoto(el) {
+  if (el.querySelector("img")) return;
+  const url = await mediaUrl(el.dataset.photo);
+  if (!url) return toast("Не удалось загрузить фото", "", { err: true });
+  el.innerHTML = `<img src="${url}" alt="">`;
+}
+async function loadVideo(el) {
+  if (el.querySelector("video")) return;
+  const url = await mediaUrl(el.dataset.video);
+  if (!url) return toast("Не удалось загрузить видео", "", { err: true });
+  el.innerHTML = `<video src="${url}" controls playsinline></video>`;
+}
+async function downloadFile(el) {
+  const url = await mediaUrl(el.dataset.file);
+  if (!url) return toast("Не удалось скачать файл", "", { err: true });
+  const a = document.createElement("a");
+  a.href = url; a.download = el.dataset.name || "файл";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function react(postId, emoji) {  vibrate();
+  try { const p = await post(`/channels/${current.id}/posts/${postId}/react`, { emoji }); replaceMsg(normalize(current, p)); } catch (e) { errToast(e); }
+}
+function messageActions(m, e) {
+  const items = [];
+  if (m.post && current.role) items.push(["😀 Реакция", () => reactionPicker(m, e || { clientX: innerWidth / 2, clientY: innerHeight / 2 })]);
+  if (m.kind === "text" || m.kind === "sticker") items.push(["📋 Копировать текст", () => { navigator.clipboard?.writeText(m.text).then(() => toast("Скопировано")).catch(() => {}); }]);
+  if (!current.saved && (m.kind === "text" || m.kind === "sticker")) items.push(["🔖 В Избранное", async () => {
+    const text = m.mine ? m.text : `От ${current.type === "channel" ? current.title : "@" + (m.from || current.title)}:\n${m.text}`;
+    try { await post("/messages", { to: me.username, text: text.slice(0, 4000), kind: "text" }); toast("Сохранено в Избранное"); reloadChatsSoon(); } catch (er) { errToast(er); }
+  }]);
+  if (m.kind === "text" || m.kind === "sticker") items.push(["↪ Переслать", () => forwardMessage(m)]);
+  if (m.post && m.kind === "text" && (current.role === "owner" || current.role === "admin")) items.push(["✏ Изменить", () => editPost(m)]);
+  if (m.post && (current.role === "owner" || current.role === "admin")) {
+    items.push(["📌 Закрепить", async () => { try { await post(`/channels/${current.id}/pin`, { postId: m.id }); channelInfo = await api(`/channels/${current.id}`); renderPinned(); } catch (er) { errToast(er); } }]);
+    items.push(["🗑 Удалить пост", async () => { if (confirm("Удалить пост?")) try { await post(`/channels/${current.id}/posts/${m.id}/delete`); } catch (er) { errToast(er); } }]);
+  }
+  if (!m.post) {
+    items.push(["🗑 Удалить у себя", () => deleteMessage(m, false)]);
+    if (m.mine) items.push(["🗑 Удалить у всех", () => deleteMessage(m, true)]);
+  }
+  return items;
+}
+function bubbleMenu(b, e) {
+  const m = msgs.find(x => x.id === +b.dataset.id); if (!m) return;
+  const items = messageActions(m, e);
+  if (items.length) showMenu(items, e.clientX, e.clientY);
+}
+// Долгое нажатие на телефоне: снизу окно — сверху сам текст (его можно выделить и скопировать), снизу кнопки.
+function openMsgSheet(m) {
+  const items = messageActions(m, null);
+  const isText = m.kind === "text" || m.kind === "sticker";
+  const preview = isText
+    ? `<div class="pick-text">${esc(m.text)}</div>`
+    : `<p class="note" style="margin:4px 0 10px">${esc(preview(m.kind, m.text, m.mine))}</p>`;
+  openSheet(`<h3 style="margin:2px 0 8px">Сообщение</h3>${preview}
+    <div style="margin-top:10px">${items.map((it, i) => `<button class="rowbtn" data-mi="${i}">${esc(it[0])}</button>`).join("")}</div>
+    <button class="rowbtn" id="msgClose" style="justify-content:center;margin-top:4px">Закрыть</button>`);
+  $("#sheet").querySelectorAll("[data-mi]").forEach(b => b.onclick = () => {
+    const act = items[+b.dataset.mi][1]; closeSheet(); try { act(); } catch (er) { errToast(er); }
+  });
+  $("#msgClose").onclick = closeSheet;
+}
+// Удаление сообщения: у себя — только для меня, у всех — для собеседника (только своё).
+async function deleteMessage(m, all) {
+  const q = all ? "?all=true" : "";
+  const path = current.type === "group" ? `/groups/${current.id}/messages/${m.id}${q}` : `/messages/${m.id}${q}`;
+  try { await del(path); } catch (e) { errToast(e); return; }
+  msgs = msgs.filter(x => x.id !== m.id);
+  renderMsgs();
+  reloadChatsSoon();
+}
+function reactionPicker(m, e) {
+  document.querySelector(".typing-pick")?.remove();
+  const pick = document.createElement("div"); pick.className = "typing-pick";
+  pick.innerHTML = REACTIONS.map(r => `<button>${r}</button>`).join("");
+  document.body.appendChild(pick);
+  const w = pick.offsetWidth;
+  pick.style.left = Math.max(8, Math.min(innerWidth - w - 8, e.clientX - w / 2)) + "px";
+  pick.style.top = Math.max(8, e.clientY - 64) + "px";
+  pick.onclick = (ev) => { const b = ev.target.closest("button"); if (b) { react(m.id, b.textContent); pick.remove(); } };
+  setTimeout(() => document.addEventListener("click", () => pick.remove(), { once: true }), 0);
+}
+
+// ---------------- отправка ----------------
+const input = $("#input");
+function updateSendIcon() {
+  const has = !!input.value.trim();
+  $("#sendBtn").textContent = has ? "➤" : "🎤";
+  $("#circleBtn").classList.toggle("hidden", has);
+}
+input.oninput = () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; updateSendIcon(); };
+input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && innerWidth >= 760) { e.preventDefault(); sendText(); } };
+$("#sendBtn").onclick = () => input.value.trim() ? sendText() : startVoice();
+async function send(text, kind) {
+  const c = current; if (!c) return;
+  let r;
+  if (c.type === "channel") r = await post(`/channels/${c.id}/posts`, { text, kind });
+  else if (c.type === "group") r = await post(`/groups/${c.id}/messages`, { text, kind });
+  else r = await post("/messages", { to: c.username, text, kind });
+  if (c === current) appendMsg(normalize(c, r));
+  c.temp = false; c.lastAt = r.sentAt; c.preview = preview(kind, text, c.type === "user" && !c.saved); renderList();
+  reloadChatsSoon();
+}
+async function sendText() {
+  const text = input.value.trim(); if (!text) return;
+  input.value = ""; input.oninput();
+  try { await send(text, "text"); } catch (e) { input.value = text; input.oninput(); errToast(e); }
+}
+$("#stickerBtn").onclick = () => {
+  const p = $("#stickers");
+  if (!p.innerHTML) p.innerHTML = STICKERS.map(s => `<button>${s}</button>`).join("");
+  p.classList.toggle("hidden");
+};
+$("#stickers").onclick = async (e) => { const b = e.target.closest("button"); if (!b) return; $("#stickers").classList.add("hidden"); vibrate(); try { await send(b.textContent, "sticker"); } catch (er) { errToast(er); } };
+
+// Вложения: фото, видео и любые файлы (расширение не важно)
+$("#fileBtn").onclick = () => $("#fileInput").click();
+$("#fileInput").onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = "";
+  for (const f of files) { try { await sendFile(f); } catch (er) { errToast(er); } }
+};
+async function sendFile(f) {
+  const kind = f.type.startsWith("image/") ? "photo" : f.type.startsWith("video/") ? "video" : "file";
+  const max = kind === "photo" ? 20 : kind === "video" ? 60 : 100;
+  if (f.size > max * 1024 * 1024) return toast("Файл слишком большой", `Не больше ${max} МБ`, { err: true });
+  const up = await api(`/media?kind=${kind}`, {
+    method: "POST", body: f,
+    headers: { "X-File-Name": encodeURIComponent(f.name), "X-File-Type": f.type || "application/octet-stream" }
+  });
+  const name = (f.name || "файл").replace(/\|/g, "_").slice(0, 120);
+  await send(`${up.id}|${name}`, kind);
+}
+
+// голосовые: запись с микрофона → WAV 16 кГц, как у программы для Windows
+let rec = null;
+async function startVoice() {
+  if (!navigator.mediaDevices?.getUserMedia) return toast("Запись голоса недоступна на этом устройстве", "", { err: true });
+  // в приложении iPhone звук по умолчанию «только воспроизведение» — переключаем на режим с микрофоном
+  try { native?.recordStart?.(); } catch {}
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch {
+    // некоторым телефонам не нравятся «умные» настройки — пробуем обычный микрофон
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { try { native?.recordStop?.(); } catch {} return toast("Нет доступа к микрофону", IOS ? "Настройки → Safari → Микрофон → Разрешить" : "Разрешите микрофон для Sandi в настройках Android", { err: true }); }
+  }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try { await ctx.resume?.(); } catch {} // iPhone запускает звук только после явного разрешения
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  let samples = 0;
+  proc.onaudioprocess = (ev) => { const d = new Float32Array(ev.inputBuffer.getChannelData(0)); chunks.push(d); samples += d.length; };
+  src.connect(proc); proc.connect(ctx.destination);
+  // страховка: параллельно пишем через MediaRecorder — если телефон не отдаёт звук через ScriptProcessor,
+  // возьмём эту запись и превратим её в WAV
+  let mr = null, mrChunks = [];
+  try {
+    if (window.MediaRecorder) {
+      mr = new MediaRecorder(stream);
+      mr.ondataavailable = (e) => { if (e.data && e.data.size) mrChunks.push(e.data); };
+      mr.start(500);
+    }
+  } catch { mr = null; }
+  const started = Date.now();
+  rec = { stream, ctx, proc, chunks, started, samples: 0, mr, mrChunks, timer: setInterval(() => {
+    const s = (Date.now() - started) / 1000; $("#recTime").textContent = fmtSec(s);
+    // без ограничения: длинные голосовые тоже отправляются (ограничен только размер файла)
+    if (rec) rec.samples = samples;
+    if (s > 1.2 && samples === 0 && rec && !rec.warned) { rec.warned = true; toast("Микрофон не передаёт звук", "Проверьте разрешение на микрофон", { err: true }); }
+  }, 250) };
+  vibrate(40);
+  $("#composer").classList.add("hidden"); $("#recbar").classList.remove("hidden"); $("#recTime").textContent = "0:00";
+}
+async function finishVoice(sendIt) {
+  if (!rec) return;
+  const r = rec; rec = null;
+  clearInterval(r.timer);
+  r.proc.disconnect(); r.stream.getTracks().forEach(t => t.stop());
+  const rate = r.ctx.sampleRate; r.ctx.close();
+  let mrDone = null;
+  if (r.mr && r.mr.state !== "inactive") { mrDone = new Promise(res => { r.mr.onstop = () => res(); r.mr.stop(); }); }
+  try { native?.recordStop?.(); } catch {}
+  $("#recbar").classList.add("hidden"); updateComposer();
+  const secs = Math.round((Date.now() - r.started) / 1000);
+  if (!sendIt) return;
+  if (secs < 1) return toast("Слишком короткое голосовое", "");
+  if (mrDone) { try { await mrDone; } catch {} }
+  const total = r.chunks.reduce((n, c) => n + c.length, 0);
+  let wav = total ? toWav(r.chunks, rate, 16000) : null;
+  if (!wav) {
+    // основной способ не дал звука — собираем WAV из страховочной записи
+    wav = await wavFromRecording(new Blob(r.mrChunks || []), 16000);
+  }
+  if (!wav) return toast("Микрофон не передал звук", "Разрешите микрофон и попробуйте снова", { err: true });
+  try {
+    const up = await api("/media?kind=voice", { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
+    await send(`${up.id}|${Math.max(1, secs)}`, "voice");
+  } catch (e) { errToast(e); }
+}
+$("#recCancel").onclick = () => finishVoice(false);
+$("#recSend").onclick = () => finishVoice(true);
+// Превращает запись MediaRecorder (webm/mp4) в WAV 16 кГц — на случай, если ScriptProcessor молчал.
+async function wavFromRecording(blob, outRate) {
+  if (!blob || !blob.size) return null;
+  try {
+    const buf = await blob.arrayBuffer();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const tmp = new AC();
+    const decoded = await new Promise((res, rej) => { const p = tmp.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res).catch(rej); });
+    tmp.close?.();
+    const frames = Math.max(1, Math.round(decoded.duration * outRate));
+    const off = new OfflineAudioContext(1, frames, outRate);
+    const src = off.createBufferSource();
+    src.buffer = decoded;
+    src.connect(off.destination);
+    src.start(0);
+    const rendered = await off.startRendering();
+    const mono = rendered.getChannelData(0);
+    return toWav([mono], outRate, outRate);
+  } catch { return null; }
+}
+
+function toWav(chunks, inRate, outRate) {
+  const len = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(len); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const ratio = inRate / outRate, outLen = Math.floor(len / ratio);
+  const buf = new ArrayBuffer(44 + outLen * 2), v = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + outLen * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, outRate, true); v.setUint32(28, outRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, outLen * 2, true);
+  for (let i = 0; i < outLen; i++) {
+    let s = 0, n = 0; for (let j = Math.floor(i * ratio); j < Math.min(len, Math.floor((i + 1) * ratio)); j++) { s += all[j]; n++; }
+    const x = Math.max(-1, Math.min(1, n ? s / n : 0)); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7FFF, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+// ---------------- реальное время (SignalR) ----------------
+function setConn(state) {
+  const el = $("#conn"); el.className = "conn " + (state === "on" ? "on" : state === "off" ? "off" : "");
+  el.querySelector("span").textContent = state === "on" ? "онлайн" : state === "off" ? "нет связи" : "подключение…";
+}
+function connectHub() {
+  if (hub) { if (hub.state === "Disconnected") hub.start().then(() => setConn("on")).catch(() => setConn("off")); return; }
+  hub = new signalR.HubConnectionBuilder()
+    .withUrl(API + "/hub", { accessTokenFactory: () => token, headers: { "ngrok-skip-browser-warning": "1" } })
+    .withAutomaticReconnect([0, 2000, 5000, 10000, 20000, 30000])
+    .configureLogging(signalR.LogLevel.None).build();
+  hub.onreconnecting(() => setConn("wait"));
+  hub.onreconnected(() => { setConn("on"); reportVisible(); reloadChatsSoon(); if (current) openChat(current.key, true); });
+  hub.onclose(() => { setConn("off"); setTimeout(() => token && connectHub(), 5000); });
+  hub.on("message", (m) => onIncoming(m.from.toLowerCase() === me.username.toLowerCase() ? m.to : m.from, m, "user"));
+  hub.on("groupMessage", (m) => onIncoming("#g" + m.groupId, m, "group"));
+  hub.on("channelPost", (p) => onIncoming("#c" + p.channelId, p, "channel"));
+  hub.on("channelPostUpdated", (p) => { if (current?.key === "#c" + p.channelId) replaceMsg(normalize(current, p)); });
+  hub.on("channelPostDeleted", (cid, pid) => { if (current?.key === "#c" + cid) { msgs = msgs.filter(m => m.id !== pid); renderMsgs(); } reloadChatsSoon(); });
+  // Сообщение удалили: у себя (только мои устройства) или у всех (оба собеседника)
+  hub.on("messageDeleted", (id) => { if (current?.type === "user" && msgs.some(m => m.id === id)) { msgs = msgs.filter(m => m.id !== id); renderMsgs(); reloadChatsSoon(); } });
+  hub.on("groupMessageDeleted", (gid, mid) => { if (current?.key === "#g" + gid) { msgs = msgs.filter(m => m.id !== mid); renderMsgs(); reloadChatsSoon(); } });
+  hub.on("channelChanged", async (cid) => { reloadChatsSoon(); if (current?.key === "#c" + cid) { try { channelInfo = await api(`/channels/${cid}`); current.role = channelInfo.role; renderHead(); renderPinned(); updateComposer(); } catch { closeChat(); } } });
+  hub.on("groupChanged", () => reloadChatsSoon());
+  hub.on("read", (who) => { if (current?.type === "user" && current.username.toLowerCase() === who.toLowerCase()) { msgs.forEach(m => { if (m.mine) m.read = true; }); renderMsgs(); } });
+  hub.on("presence", (p) => {
+    const c = [...chats.values()].find(x => x.type === "user" && x.username.toLowerCase() === p.username.toLowerCase());
+    if (c && !c.saved) { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; renderList(); if (current === c) renderHead(); }
+  });
+  // звонки — в extra.js
+  hub.on("callIncoming", (id, from, video) => onCallIncoming(id, from, video));
+  hub.on("callAccepted", (id) => onCallAccepted(id));
+  hub.on("callEnded", (id, reason) => onCallEnded(id, reason));
+  hub.on("callAudio", (data) => onCallAudio(data));
+  hub.on("callVideo", (data) => onCallVideo(data));
+  setConn("wait");
+  hub.start().then(() => { setConn("on"); reportVisible(); }).catch(() => setConn("off"));
+}
+// Сообщаем серверу, смотрит ли человек сейчас в Sandi. Если нет — сообщения придут уведомлением (даже когда Sandi закрыт).
+let appVisible = !document.hidden;
+function reportVisible() { if (hub?.state === "Connected") hub.invoke("SetVisible", appVisible && !document.hidden).catch(() => {}); }
+document.addEventListener("visibilitychange", () => { appVisible = !document.hidden; reportVisible(); });
+window.addEventListener("pagehide", () => { appVisible = false; reportVisible(); });
+window.sandiVisible = (v) => { appVisible = !!v; reportVisible(); }; // вызывает приложение Android, когда его сворачивают и открывают
+function onIncoming(key, raw, type) {
+  const isOpen = current?.key === key;
+  if (isOpen) { appendMsg(normalize(current, raw)); markRead(); }
+  const c = chats.get(key);
+  const mine = type !== "channel" && (raw.from || "").toLowerCase() === me.username.toLowerCase();
+  if (c) {
+    c.lastAt = raw.sentAt;
+    c.preview = type === "channel" ? "📢 " + preview(raw.kind, raw.text) : type === "group" ? (mine ? "Вы: " : raw.from + ": ") + preview(raw.kind, raw.text) : preview(raw.kind, raw.text, mine && !c.saved);
+    if (!mine && (!isOpen || document.hidden)) c.unread = (c.unread || 0) + 1;
+    renderList();
+  } else reloadChatsSoon();
+  if (mine || (isOpen && !document.hidden)) return;
+  if (type === "channel" && (c?.muted || raw.author === me.username)) return;
+  const title = type === "user" ? "@" + raw.from : c?.title || "Sandi";
+  const text = (type === "group" ? raw.from + ": " : "") + preview(raw.kind, raw.text);
+  addNotification(key, title, text, raw.sentAt, c?.avatar);
+  if (store.get("notif") === "0") return;
+  if (document.hidden && native?.notify) native.notify(title, text, key);
+  else { toast(title, text, { avatar: c?.avatar ?? null, name: c?.title || raw.from, onClick: () => openChat(key) }); fillImages($("#toasts")); vibrate(25); }
+}
+window.sandiOpenChat = (key) => { if (me) openChat(key); };
+
+// ---------------- окна снизу и меню ----------------
+function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetWrap").classList.remove("hidden"); }
+function closeSheet() { if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
+$("#sheetWrap").onclick = (e) => { if (e.target.id === "sheetWrap") closeSheet(); };
+
+// ---------- свайпы: окна и меню закрываются движением пальца, плавно ----------
+(function swipeGestures() {
+  const wrap = $("#sheetWrap"), sheet = $("#sheet");
+  let startY = 0, dy = 0, active = false;
+  const reset = () => {
+    sheet.style.transition = ""; sheet.style.transform = "";
+    sheet.classList.remove("dragging"); active = false; dy = 0;
+  };
+  wrap.addEventListener("touchstart", (e) => {
+    if (!e.target.closest("#sheet")) return;
+    if (sheet.scrollTop > 4) return; // сначала листаем содержимое вверх
+    startY = e.touches[0].clientY; dy = 0; active = true;
+    sheet.classList.add("dragging");
+  }, { passive: true });
+  wrap.addEventListener("touchmove", (e) => {
+    if (!active) return;
+    dy = Math.max(0, e.touches[0].clientY - startY);
+    if (dy > 0) sheet.style.transform = `translateY(${Math.min(dy, 600)}px)`;
+  }, { passive: true });
+  const finish = () => {
+    if (!active) return;
+    active = false;
+    sheet.style.transition = "transform .32s cubic-bezier(.22,.61,.36,1)";
+    if (dy > 110) {
+      sheet.style.transform = "translateY(110%)";
+      setTimeout(() => { closeSheet(); reset(); }, 240);
+    } else {
+      sheet.style.transform = "translateY(0)";
+      setTimeout(reset, 340);
+    }
+    dy = 0;
+  };
+  wrap.addEventListener("touchend", finish);
+  wrap.addEventListener("touchcancel", finish);
+  // сброс при открытии нового окна
+  const openSheetOrig = window.openSheet;
+  void openSheetOrig;
+
+  // меню: свайп в любую сторону прячет его
+  const menu = $("#menu");
+  let mStart = null;
+  menu.addEventListener("touchstart", (e) => { const t = e.touches[0]; mStart = { x: t.clientX, y: t.clientY }; }, { passive: true });
+  menu.addEventListener("touchmove", (e) => {
+    if (!mStart) return;
+    const t = e.touches[0];
+    if (Math.abs(t.clientX - mStart.x) + Math.abs(t.clientY - mStart.y) > 50) { menu.classList.add("hidden"); mStart = null; }
+  }, { passive: true });
+  menu.addEventListener("touchend", () => { mStart = null; });
+
+  // зритель историй: свайп вниз закрывает
+  document.addEventListener("touchstart", (e) => {
+    const sv = e.target.closest(".story-view");
+    if (!sv) return;
+    sv._y0 = e.touches[0].clientY; sv._dy = 0;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    const sv = document.querySelector(".story-view");
+    if (!sv || sv._y0 == null) return;
+    sv._dy = e.touches[0].clientY - sv._y0;
+    if (sv._dy > 0) { sv.style.transition = "none"; sv.style.transform = `translateY(${Math.min(sv._dy, 700)}px)`; }
+  }, { passive: true });
+  document.addEventListener("touchend", () => {
+    const sv = document.querySelector(".story-view");
+    if (!sv || sv._y0 == null) return;
+    const d = sv._dy || 0; sv._y0 = null;
+    sv.style.transition = "transform .3s cubic-bezier(.22,.61,.36,1),opacity .3s";
+    if (d > 100) {
+      sv.style.transform = "translateY(110%)"; sv.style.opacity = "0";
+      setTimeout(() => { sv.querySelector(".sv-close")?.click(); }, 220);
+    } else { sv.style.transform = ""; }
+  });
+})();
+function showMenu(items, x, y) {
+  const m = $("#menu");
+  m.innerHTML = items.map((it, i) => `<button data-i="${i}">${esc(it[0])}</button>`).join("");
+  m.classList.remove("hidden");
+  m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, x - m.offsetWidth + 20)) + "px";
+  m.style.top = Math.max(8, Math.min(innerHeight - m.offsetHeight - 8, y)) + "px";
+  m.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; m.classList.add("hidden"); items[+b.dataset.i][1](); };
+  setTimeout(() => document.addEventListener("click", function off(ev) { if (!m.contains(ev.target)) { m.classList.add("hidden"); document.removeEventListener("click", off); } }), 0);
+}
+$("#menuBtn").onclick = (e) => { e.stopPropagation(); const r = e.target.getBoundingClientRect(); showMenu([
+  ["👤 Профиль", openProfile], ["🤖 Мои боты", openBots], ["👥 Новая группа", newGroup], ["📢 Новый канал", newChannel], ["⚙ Настройки", openSettings],
+], r.right, r.bottom); };
+$("#fab").onclick = (e) => { e.stopPropagation(); const r = e.target.getBoundingClientRect(); showMenu([
+  ["🔍 Найти человека", () => $("#search").focus()], ["👥 Новая группа", newGroup], ["📢 Новый канал", newChannel], ["🔖 Избранное", () => openChat(me.username)],
+], r.right, r.top - 200); };
+$("#meBtn").onclick = openProfile;
+$("#whoBtn").onclick = openInfo;
+$("#chatMenuBtn").onclick = (e) => {
+  e.stopPropagation(); const c = current, r = e.target.getBoundingClientRect();
+  const items = [["ℹ Информация", openInfo]];
+  if (c.type === "group") items.push(["🚪 Выйти из группы", async () => { if (confirm("Выйти из группы «" + c.title + "»?")) try { await post(`/groups/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
+  if (c.type === "channel" && c.role && c.role !== "owner") items.push(["🚪 Отписаться", async () => { if (confirm("Отписаться от канала?")) try { await post(`/channels/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
+  if (c.type === "user" && !c.saved) { items.push(["📞 Аудиозвонок", () => startCall(false)]); items.push(["📹 Видеозвонок", () => startCall(true)]); items.push(["🎁 Подарить", () => openGifts(c.username)]); }
+  showMenu(items, r.right, r.bottom);
+};
+
+async function openInfo() {
+  const c = current; if (!c) return;
+  if (c.type === "user") {
+    openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)} ${badgeFor(c)}</h3>
+      <p class="note">${c.saved ? "Заметки и сохранённые сообщения. Видите только вы." : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi" : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера" : esc(lastSeenText(c.online, c.lastSeen))}</p></div>
+      ${c.saved ? "" : `<button class="rowbtn" id="ciSearch">🔍 <span>Найти в переписке</span></button>`}`);
+    $("#ciSearch")?.addEventListener("click", () => searchInChat(c));
+  } else if (c.type === "group") {
+    try {
+      const g = await api(`/groups/${c.id}`);
+      const iOwn = g.owner.toLowerCase() === me.username.toLowerCase();
+      openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(g.title)}</h3><p class="note">${g.members.length} участников</p></div>
+        ${iOwn ? `<div class="inline-send"><input class="field" id="gRename" value="${esc(g.title)}" maxlength="60"><button class="ghost" id="gRenameBtn">Переименовать</button></div>` : ""}
+        ${g.members.map(m => `<div class="rowbtn">${avatarHtml(m.avatar, m.username, 40, m.online)}<span style="flex:1">@${esc(m.username)}${m.username === g.owner ? " · создатель" : ""}</span>${iOwn && m.username !== me.username ? `<button class="ghost" data-remove="${esc(m.username)}">Убрать</button>` : ""}</div>`).join("")}
+        <div class="inline-send"><input class="field" id="addMember" placeholder="@юзернейм" autocapitalize="off"><button class="ghost" id="addMemberBtn">Добавить</button></div>`);
+      fillImages($("#sheet"));
+      $("#gRenameBtn")?.addEventListener("click", async () => { try { await post(`/groups/${c.id}/title`, { title: $("#gRename").value.trim() }); c.title = $("#gRename").value.trim(); renderHead(); reloadChatsSoon(); toast("Название сохранено"); } catch (e) { errToast(e); } });
+      $("#addMemberBtn").onclick = async () => { try { await post(`/groups/${c.id}/members`, { username: $("#addMember").value.trim().replace(/^@/, "") }); toast("Участник добавлен"); openInfo(); } catch (e) { errToast(e); } };
+      $("#sheet").querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => { try { await post(`/groups/${c.id}/remove`, { username: b.dataset.remove }); openInfo(); } catch (e) { errToast(e); } });
+    } catch (e) { errToast(e); }
+    return;
+  } else {
+    const i = channelInfo || await api(`/channels/${c.id}`).catch(() => null); if (!i) return;
+    openSheet(`<div class="center">${avatarHtml(i.avatar, i.title, 96)}<h3>${esc(i.title)} ${badgeFor(c)}</h3><p class="note">${esc(i.about || "")}</p>
+      <p class="note">${i.subscribers} подписчиков · ${i.username ? "@" + esc(i.username) : "частный канал"}</p></div>
+      ${i.invite ? `<div class="rowbtn">🔗 <span style="flex:1">Приглашение: <b>+${esc(i.invite)}</b></span><button class="ghost" id="copyInv">Копировать</button></div>` : ""}
+      ${i.role ? `<label class="switch"><span>🔔 Уведомления</span><input type="checkbox" id="muteSw" ${i.muted ? "" : "checked"}></label>` : ""}
+      ${i.role === "owner" || i.role === "admin" ? `<button class="rowbtn" id="chManage">⚙ <span>Управление каналом</span></button>` : ""}`);
+    fillImages($("#sheet"));
+    $("#chManage")?.addEventListener("click", () => channelManage(c));
+    $("#copyInv")?.addEventListener("click", () => navigator.clipboard?.writeText("+" + i.invite).then(() => toast("Скопировано")));
+    $("#muteSw")?.addEventListener("change", async (e) => { try { await post(`/channels/${c.id}/mute`, { muted: !e.target.checked }); c.muted = !e.target.checked; updateComposer(); renderList(); } catch (er) { errToast(er); } });
+    return;
+  }
+  fillImages($("#sheet"));
+}
+
+async function openComments(postId) {
+  const c = current;
+  const render = async () => {
+    const list = await api(`/channels/${c.id}/posts/${postId}/comments`).catch(e => { errToast(e); return []; });
+    openSheet(`<h3>Комментарии</h3>${list.length ? list.map(x => `<div class="comment">${avatarHtml(x.avatar, x.from, 34)}<div><b>@${esc(x.from)}</b> <small class="note">${timeOf(x.sentAt)}</small><p>${linkify(x.text)}</p></div></div>`).join("") : `<p class="note">Пока нет комментариев — будьте первым</p>`}
+      ${c.role ? `<div class="inline-send"><input class="field" id="cmText" placeholder="Комментарий…"><button class="round" id="cmSend">➤</button></div>` : `<p class="note">Подпишитесь на канал, чтобы комментировать</p>`}`);
+    fillImages($("#sheet"));
+    const go = async () => { const t = $("#cmText").value.trim(); if (!t) return; try { await post(`/channels/${c.id}/posts/${postId}/comments`, { text: t }); render(); } catch (e) { errToast(e); } };
+    $("#cmSend")?.addEventListener("click", go);
+    $("#cmText")?.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  };
+  render();
+}
+
+function openProfile() {
+  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badges.developers.some(d => d.toLowerCase() === me.username.toLowerCase()) ? tick("Официальный аккаунт разработчика") : ""}</h3><p class="note">${esc(me.email)}</p></div>
+    <button class="rowbtn" id="pAvatar">🎨 <span>Сменить аватарку</span></button>
+    <button class="rowbtn" id="pName">✏ <span>Сменить юзернейм</span></button>
+    <button class="rowbtn" id="pPass">🔒 <span>${me.hasPassword ? "Сменить пароль" : "Задать пароль"}</span></button>
+    <button class="rowbtn" id="pCoins">🎁 <span>Подарки и scoins</span></button>
+    <button class="rowbtn" id="pPromo">🎟 <span>Ввести промокод на scoins</span></button>
+    <button class="rowbtn" id="pSaved">🔖 <span>Избранное</span></button>
+    <button class="rowbtn danger" id="pOut">🚪 <span>Выйти из аккаунта</span></button>`);
+  fillImages($("#sheet"));
+  $("#pAvatar").onclick = avatarEditor;
+  $("#pName").onclick = () => promptSheet("Новый юзернейм", "3–20 символов: латиница, цифры и _", me.username, async (v) => { await post("/me/username", { username: v.replace(/^@/, "") }); me = await api("/me"); $("#meBtn").innerHTML = avatarHtml(me.avatar, me.username, 40); fillImages($("#meBtn")); await loadChats(); toast("Юзернейм изменён", "@" + me.username); });
+  $("#pPass").onclick = () => promptSheet("Пароль", "8+ символов, буквы и цифры", "", async (v) => { await post("/me/password", { password: v }); me.hasPassword = true; toast("Пароль сохранён"); }, "password");
+  $("#pSaved").onclick = () => { closeSheet(); openChat(me.username); };
+  $("#pCoins").onclick = () => openGifts();
+  $("#pPromo").onclick = () => openPromo();
+  api("/coins").then(c => { const el = $("#pCoins"); if (el) el.innerHTML = `🎁 <span>Подарки · ${c.coins} scoins</span>`; }).catch(() => {});
+  $("#pOut").onclick = async () => { if (!confirm("Выйти из аккаунта?")) return; await pushOff(); try { await post("/auth/logout"); } catch {} closeSheet(); closeChat(); chats.clear(); sessionExpired(); say(""); };
+}
+function promptSheet(title, note, value, onOk, type = "text") {
+  openSheet(`<h3>${esc(title)}</h3><p class="note">${esc(note)}</p><input class="field" id="pv" type="${type}" value="${esc(value)}" autocapitalize="off" spellcheck="false"><button class="primary" id="pOk">Сохранить</button><div class="msg" id="pMsg"></div>`);
+  setTimeout(() => $("#pv").focus(), 150);
+  $("#pOk").onclick = async () => { try { await onOk($("#pv").value.trim()); closeSheet(); } catch (e) { $("#pMsg").textContent = e.message; } };
+}
+function avatarEditor() {
+  let emoji = "😀", grad = GRADS[0];
+  const m = /^emoji:(.+):(#[0-9A-Fa-f]{6}):(#[0-9A-Fa-f]{6})$/.exec(me.avatar || "");
+  if (m) { emoji = m[1]; grad = [m[2], m[3]]; }
+  const draw = () => {
+    openSheet(`<h3>Аватарка</h3><div class="center">${avatarHtml(`emoji:${emoji}:${grad[0]}:${grad[1]}`, me.username, 96)}</div>
+      <div class="emoji-grid">${AV_EMOJI.map(e => `<button data-e="${e}" class="${e === emoji ? "on" : ""}">${e}</button>`).join("")}</div>
+      <div class="grad-row">${GRADS.map((g, i) => `<button data-g="${i}" class="${g[0] === grad[0] && g[1] === grad[1] ? "on" : ""}" style="background:linear-gradient(135deg,${g[0]},${g[1]})"></button>`).join("")}</div>
+      <button class="primary" id="avSave">Сохранить</button>
+      <button class="rowbtn" id="avPhoto">📷 <span>Поставить своё фото</span></button>
+      <input type="file" id="avFile" accept="image/*" class="hidden">`);
+    $("#avPhoto").onclick = () => $("#avFile").click();
+    $("#avFile").onchange = (e) => e.target.files[0] && uploadAvatarPhoto(e.target.files[0]);
+    $("#sheet").querySelectorAll("[data-e]").forEach(b => b.onclick = () => { emoji = b.dataset.e; draw(); });
+    $("#sheet").querySelectorAll("[data-g]").forEach(b => b.onclick = () => { grad = GRADS[+b.dataset.g]; draw(); });
+    $("#avSave").onclick = async () => {
+      try { const avatar = `emoji:${emoji}:${grad[0]}:${grad[1]}`; await post("/me/avatar", { avatar }); me.avatar = avatar; $("#meBtn").innerHTML = avatarHtml(me.avatar, me.username, 40); closeSheet(); toast("Аватарка обновлена"); } catch (e) { errToast(e); }
+    };
+  };
+  draw();
+}
+function newGroup() {
+  openSheet(`<h3>Новая группа</h3><label>Название<input class="field" id="gTitle" maxlength="60"></label>
+    <label>Участники<input class="field" id="gMembers" placeholder="@katya @maks" autocapitalize="off" spellcheck="false"></label>
+    <p class="note">Юзернеймы через пробел или запятую, до 50 человек.</p><button class="primary" id="gOk">Создать группу</button><div class="msg" id="gMsg"></div>`);
+  if (current?.type === "user" && !current.saved) $("#gMembers").value = "@" + current.username;
+  $("#gOk").onclick = async () => {
+    const members = $("#gMembers").value.split(/[\s,;]+/).map(s => s.replace(/^@/, "").trim()).filter(Boolean);
+    try { const r = await post("/groups", { title: $("#gTitle").value.trim(), members }); closeSheet(); await loadChats(); openChat("#g" + r.id); }
+    catch (e) { $("#gMsg").textContent = e.message; }
+  };
+}
+function newChannel() {
+  openSheet(`<h3>Новый канал</h3><label>Название<input class="field" id="cTitle" maxlength="80"></label>
+    <label>Описание<input class="field" id="cAbout" maxlength="255"></label>
+    <div class="chips"><button id="cPub" class="on">🌐 Публичный</button><button id="cPriv">🔒 Частный</button></div>
+    <label id="cLinkL">Ссылка (@имя)<input class="field" id="cLink" placeholder="my_channel" autocapitalize="off" spellcheck="false"></label>
+    <label id="cMemL" class="hidden">Добавить подписчиков<input class="field" id="cMembers" placeholder="@katya @maks" autocapitalize="off"></label>
+    <button class="primary" id="cOk">Создать канал</button><div class="msg" id="cMsg"></div>`);
+  let pub = true;
+  const sw = (p) => { pub = p; $("#cPub").classList.toggle("on", p); $("#cPriv").classList.toggle("on", !p); $("#cLinkL").classList.toggle("hidden", !p); $("#cMemL").classList.toggle("hidden", p); };
+  $("#cPub").onclick = () => sw(true); $("#cPriv").onclick = () => sw(false);
+  $("#cOk").onclick = async () => {
+    try {
+      const g = GRADS[Math.floor(Math.random() * GRADS.length)];
+      const r = await post("/channels", { title: $("#cTitle").value.trim(), about: $("#cAbout").value.trim(), isPublic: pub, username: pub ? $("#cLink").value.trim().replace(/^@/, "") : null,
+        avatar: `emoji:📢:${g[0]}:${g[1]}`, members: pub ? [] : $("#cMembers").value.split(/[\s,;]+/).map(s => s.replace(/^@/, "")).filter(Boolean) });
+      closeSheet(); await loadChats(); openChat("#c" + r.id);
+    } catch (e) { $("#cMsg").textContent = e.message; }
+  };
+}
+// ======================= БОТЫ =======================
+// Бот — аккаунт, которым управляет программа владельца по токену: пишет от своего имени через POST /bot/send
+function openBots() {
+  openSheet(`<h3>Мои боты</h3><div id="botsList"><p class="note">Загружаю…</p></div>
+    <label>Имя бота (@ссылка)<input class="field" id="bName" placeholder="my_helper" autocapitalize="off" spellcheck="false"></label>
+    <label>Подпись (необязательно)<input class="field" id="bTitle" maxlength="60" placeholder="Мой помощник"></label>
+    <button class="primary" id="bCreate">Создать бота</button>
+    <div class="msg" id="bMsg"></div>
+    <p class="note">Токен — это «пароль» бота. С ним программа отправляет сообщения запросом <b>POST /bot/send</b> и заголовком <b>Authorization: Bearer токен</b>. Никому не показывайте токен.</p>`);
+  const draw = async () => {
+    const box = $("#botsList");
+    try {
+      const list = await api("/bots");
+      box.innerHTML = list.length ? list.map(b => `<div style="display:flex;align-items:center;gap:8px;margin:8px 0">
+          <div style="flex:1;min-width:0"><b>@${esc(b.username)}</b><div class="note" style="margin:0">${esc(b.title)}</div>
+          <code style="font-size:11px;word-break:break-all">${esc(b.token)}</code></div>
+          <button class="gho" data-new="${b.id}" title="Старый токен перестанет работать">Новый</button>
+          <button class="gho" data-del="${b.id}">Удалить</button></div>`).join("") : `<p class="note">Ботов пока нет.</p>`;
+      box.querySelectorAll("[data-del]").forEach(btn => btn.onclick = async () => {
+        if (!confirm("Удалить бота и всю его переписку?")) return;
+        try { await del(`/bots/${btn.dataset.del}`); await draw(); toast("Бот удалён"); } catch (e) { $("#bMsg").textContent = e.message; }
+      });
+      box.querySelectorAll("[data-new]").forEach(btn => btn.onclick = async () => {
+        try { await post(`/bots/${btn.dataset.new}/token`, {}); await draw(); toast("Новый токен готов"); } catch (e) { $("#bMsg").textContent = e.message; }
+      });
+    } catch (e) { box.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+  };
+  draw();
+  $("#bCreate").onclick = async () => {
+    try {
+      const r = await post("/bots", { username: $("#bName").value.trim().replace(/^@/, ""), title: $("#bTitle").value.trim() });
+      $("#bMsg").textContent = `Готово: @${r.username}, токен ${r.token}`;
+      await draw();
+    } catch (e) { $("#bMsg").textContent = e.message; }
+  };
+}
+// ======================= ИСТОРИИ (24 часа) =======================
+let storyFeed = [];
+const storyAgo = (iso) => {
+  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 1 ? "только что" : m < 60 ? m + " мин назад" : Math.floor(m / 60) + " ч назад";
+};
+async function loadStories() {
+  try { storyFeed = await api("/stories") || []; } catch { return; }
+  renderStories();
+}
+function renderStories() {
+  const bar = $("#stories"); if (!bar || !me) return;
+  const mine = storyFeed.filter(s => s.username === me.username);
+  const groups = new Map();
+  for (const s of storyFeed) {
+    if (s.username === me.username) continue;
+    if (!groups.has(s.username)) groups.set(s.username, []);
+    groups.get(s.username).push(s);
+  }
+  const html = [`<div class="story" data-mine="1"><div class="ring${mine.length ? " seen" : " empty"}">${mine.length ? avatarHtml(mine[0].avatar, me.username, 56) : `<span class="plus">+</span>`}</div><span>${mine.length ? "Моя" : "История"}</span></div>`];
+  for (const [user, list] of groups) {
+    const seen = list.every(s => s.seen);
+    html.push(`<div class="story" data-user="${esc(user)}"><div class="ring${seen ? " seen" : ""}">${avatarHtml(list[0].avatar, user, 56)}</div><span>${esc(user)}</span></div>`);
+  }
+  bar.innerHTML = html.join("");
+  bar.classList.remove("hidden");
+  bar.querySelector("[data-mine]").onclick = (e) => {
+    if (e.target.closest(".plus") || !mine.length) return addStory();
+    openStory(mine, 0);
+  };
+  bar.querySelectorAll("[data-user]").forEach(el => el.onclick = () => openStory(groups.get(el.dataset.user), 0));
+}
+function openStory(list, start) {
+  if (!list || !list.length) return;
+  let i = start || 0;
+  const box = document.createElement("div");
+  box.className = "story-view";
+  document.body.appendChild(box);
+  const close = () => { box.remove(); loadStories(); };
+  const draw = () => {
+    const s = list[i];
+    const bars = list.map((_, k) => `<i class="${k < i ? "done" : k === i ? "now" : ""}"></i>`).join("");
+    let body;
+    if (s.kind === "text") {
+      body = `<p>${esc(s.text)}</p>`;
+    } else {
+      const cap = s.text ? `<p class="sv-cap">${esc(s.text)}</p>` : "";
+      body = `<div class="sv-media" data-story-media="${s.mediaId}"></div>` + cap;
+    }
+    const foot = `<span>${storyAgo(s.createdAt)}</span>` + (s.username === me.username ? `<span>👁 ${s.views}</span>` : "");
+    box.innerHTML = `<div class="sv-bars">${bars}</div>
+      <div class="sv-head"><b>@${esc(s.username)}</b><button class="sv-close">✕</button></div>
+      <div class="sv-body">${body}</div>
+      <div class="sv-foot">${foot}</div>
+      <button class="sv-prev" aria-label="Назад"></button><button class="sv-next" aria-label="Дальше"></button>`;
+    box.querySelector(".sv-close").onclick = close;
+    box.querySelector(".sv-prev").onclick = (e) => { e.stopPropagation(); if (i > 0) { i--; draw(); } else close(); };
+    box.querySelector(".sv-next").onclick = (e) => { e.stopPropagation(); if (i < list.length - 1) { i++; draw(); } else close(); };
+    if (s.kind !== "text") loadStoryMedia(box.querySelector("[data-story-media]"), s);
+    if (s.username !== me.username) post(`/stories/${s.id}/view`, {}).catch(() => {});
+  };
+  draw();
+}
+async function loadStoryMedia(el, s) {
+  if (!el) return;
+  const url = await mediaUrl(s.mediaId);
+  if (!url) return;
+  el.innerHTML = s.kind === "photo" ? `<img src="${url}" alt="">` : `<video src="${url}" autoplay playsinline controls></video>`;
+}
+function addStory() {
+  openSheet(`<h3>Новая история</h3>
+    <label>Текст<textarea class="field" id="stText" rows="3" maxlength="400" placeholder="Что у вас нового?"></textarea></label>
+    <button class="gho" id="stPhotoBtn" style="width:100%">📷 Прикрепить фото или видео</button>
+    <input type="file" id="stFile" accept="image/*,video/*" hidden>
+    <div class="msg" id="stMsg"></div>
+    <button class="primary" id="stOk">Опубликовать на 24 часа</button>`);
+  let mediaId = null, kind = "text";
+  $("#stPhotoBtn").onclick = () => $("#stFile").click();
+  $("#stFile").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    kind = f.type.startsWith("image/") ? "photo" : "video";
+    try {
+      $("#stMsg").textContent = "Загружаю файл…";
+      const up = await api(`/media?kind=${kind}`, {
+        method: "POST", body: f,
+        headers: { "X-File-Name": encodeURIComponent(f.name || "story"), "X-File-Type": f.type || "application/octet-stream" }
+      });
+      mediaId = up.id; $("#stMsg").textContent = "Файл прикреплён";
+    } catch (er) { $("#stMsg").textContent = er.message; }
+  };
+  $("#stOk").onclick = async () => {
+    try {
+      await post("/stories", { kind, text: $("#stText").value.trim(), mediaId });
+      closeSheet(); await loadStories(); toast("История опубликована", "Она исчезнет через 24 часа");
+    } catch (e) { $("#stMsg").textContent = e.message; }
+  };
+}
+setInterval(() => { if (me) loadStories(); }, 60000);
+
+// Редкость подарка по цене — та же логика, что на сервере.
+function giftRarity(price) {
+  if (price >= 10000) return ["Мифический", "#4A00E0", "#FFD400"];
+  if (price >= 800) return ["Heirloom", "#22B14C", "#3F48CC"];
+  if (price >= 400) return ["Легендарный", "#F59E0B", "#EF4444"];
+  if (price >= 150) return ["Эпический", "#7C3AED", "#EC4899"];
+  if (price >= 50) return ["Редкий", "#2563EB", "#38BDF8"];
+  return ["Обычный", "#6B7280", "#9CA3AF"];
+}
+// ======================= SCOINS И ПОДАРКИ =======================
+async function openGifts(to) {
+  const target = to || (current?.type === "user" ? current.username : "");
+  let data;
+  try { data = await api("/coins"); } catch (e) { return toast("Не удалось открыть подарки", e.message, { err: true }); }
+  openSheet(`<h3>Подарки</h3><p class="note" style="margin-top:-6px">Ваш баланс: <b>${data.coins}</b> scoins</p>
+    <label>Кому подарить<input class="field" id="gTo" placeholder="юзернейм" value="${esc(target)}" autocapitalize="off" spellcheck="false"></label>
+    <div class="row" style="display:flex;gap:8px;margin:-4px 0 8px"><button class="gho" id="gSelf">🎁 Себе</button><span class="note" style="align-self:center">подарок останется у вас и появится в «Избранном»</span></div>
+    <div id="gMine"><p class="note">Загружаю мои подарки…</p></div>
+    ${(() => {
+      const order = ["Обычный", "Редкий", "Эпический", "Легендарный", "Heirloom", "Мифический"];
+      const groups = new Map();
+      for (const g of data.gifts) {
+        const r = g.rarity || giftRarity(g.price)[0];
+        if (!groups.has(r)) groups.set(r, []);
+        groups.get(r).push(g);
+      }
+      return order.filter(r => groups.has(r)).map(r => `<h4 class="gift-group">${esc(r)} <i>${groups.get(r).length}</i></h4>
+        <div class="gifts">${groups.get(r).map(g => `<button class="gift-item" data-gift="${g.id}" style="--g1:${g.colorFrom || "#6B7280"};--g2:${g.colorTo || "#9CA3AF"}"><span>${g.emoji}</span><small>${esc(g.title)}</small><i class="rarity">${esc(g.rarity || "")}</i><b>${g.price}</b></button>`).join("")}</div>`).join("");
+    })()}
+    <div class="msg" id="gMsg"></div>
+    <p class="note">Подарок придёт в чат как сообщение. Монеты списываются с баланса. Полученный подарок можно продать — сервис удерживает комиссию.</p>`);
+  api("/gifts/mine").then(mine => {
+    const box = $("#gMine"); if (!box) return;
+    box.innerHTML = `<h3 style="margin:14px 0 6px">Мои подарки</h3><p class="note" style="margin:-2px 0 8px">Кнопка «У ника» ставит подарок рядом с ником (до трёх)</p>` + (mine.items.length
+      ? (() => {
+          const pinned = (me.displayGiftIds || "").split(",").filter(Boolean);
+          return mine.items.map(it => `<div class="rowbtn" style="display:flex;align-items:center;gap:8px"><span style="font-size:26px">${esc(it.emoji)}</span><span style="flex:1;min-width:0">${esc(it.title)}<br><small class="note">${it.from ? "от @" + esc(it.from) : "подарок"}</small></span><button class="gho" data-pin="${esc(it.gift)}">${pinned.includes(it.gift) ? "✓ У ника" : "У ника"}</button><button class="gho" data-sell="${it.id}">Продать за ${it.sellPrice}</button></div>`).join("");
+        })()
+        + `<p class="note">Комиссия сервиса ${mine.commission}% — при продаже вы получаете ${100 - mine.commission}% цены.</p>`
+      : `<p class="note">Подарков пока нет.</p>`);
+    box.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
+      // до трёх подарков рядом с ником, как в Telegram
+      let list = (me.displayGiftIds || "").split(",").filter(Boolean);
+      const id = b.dataset.pin;
+      if (list.includes(id)) list = list.filter(x => x !== id);
+      else {
+        if (list.length >= 3) { toast("Можно показать три подарка", "Сначала уберите один из выбранных", { err: true }); return; }
+        list.push(id);
+      }
+      try {
+        const r = await post("/me/display-gifts", { gifts: list });
+        me.displayGiftIds = r.displayGiftIds; me.displayGifts = r.displayGifts;
+        if (current?.key === me.username) { current.gifts = r.displayGifts; $("#chatTitle").innerHTML = esc(current.title) + (r.displayGifts ? `<span class="pgifts">${esc(r.displayGifts)}</span>` : ""); }
+        const own = chats.get(me.username); if (own) { own.gifts = r.displayGifts; renderList(); }
+        toast("Сохранено", r.displayGifts ? "У ника: " + r.displayGifts : "Подарки у ника скрыты");
+        openGifts(to);
+      } catch (e) { toast("Не вышло", e.message, { err: true }); }
+    });
+    box.querySelectorAll("[data-sell]").forEach(b => b.onclick = async () => {
+      try {
+        const r = await post("/gifts/sell", { itemId: +b.dataset.sell });
+        toast("Подарок продан", `+${r.payout} scoins (комиссия ${r.commission})`);
+        openGifts(to);
+      } catch (e) { toast("Не удалось продать", e.message, { err: true }); }
+    });
+  }).catch(() => {});
+  $("#gSelf")?.addEventListener("click", () => { const f = $("#gTo"); if (f) { f.value = me.username; f.focus(); } });
+  $("#sheet").querySelectorAll("[data-gift]").forEach(btn => btn.onclick = async () => {
+    const toName = $("#gTo").value.trim().replace(/^@/, "");
+    if (!toName) { $("#gMsg").textContent = "Укажите, кому подарить"; return; }
+    try {
+      const r = await post("/gifts/send", { to: toName, gift: btn.dataset.gift });
+      const self = toName.toLowerCase() === me.username.toLowerCase();
+      $("#gMsg").textContent = (self ? "Подарок у вас! Осталось " : "Отправлено! Осталось ") + r.coins + " scoins";
+      if (current?.type === "user" && current.username.toLowerCase() === toName.toLowerCase()) appendMsg(normalize(current, r.message));
+    } catch (e) { $("#gMsg").textContent = e.message; }
+  });
+}
+function openPromo() {
+  openSheet(`<h3>Промокод</h3><p class="note">Код пополняет баланс scoins. Каждый код — один раз на человека.</p>
+    <label>Код<input class="field" id="pCode" autocapitalize="characters" spellcheck="false" placeholder="SANDI100"></label>
+    <button class="primary" id="pOk">Активировать</button><div class="msg" id="pMsg"></div>`);
+  $("#pOk").onclick = async () => {
+    try {
+      const r = await post("/coins/promo", { code: $("#pCode").value.trim() });
+      $("#pMsg").textContent = "+" + r.added + " scoins. Теперь на балансе " + r.coins;
+    } catch (e) { $("#pMsg").textContent = e.message; }
+  };
+}
+
+function openSettings() {
+  const size = +(store.get("fs") || 16);
+  openSheet(`<h3>Настройки</h3>
+    <label class="switch"><span>🔔 Уведомления о сообщениях</span><input type="checkbox" id="sNotif" ${store.get("notif") === "0" ? "" : "checked"}></label>
+    ${IOS ? "" : `<label class="switch"><span>📳 Вибрация</span><input type="checkbox" id="sVib" ${store.get("vib") === "0" ? "" : "checked"}></label>`}
+    <div class="switch"><span>🔠 Размер текста</span><span class="chips" style="margin:0">${[14, 16, 18, 20].map(s => `<button data-fs="${s}" class="${s === size ? "on" : ""}">${s}</button>`).join("")}</span></div>
+    ${moreSettingsHtml()}
+    <button class="rowbtn" id="sPromo">🎟 <span>Ввести промокод</span></button>
+    <div id="iosHint"></div>
+    <button class="rowbtn" id="nTest">🔔 <span>Проверить уведомление</span></button>
+    <label class="switch"><span>🔧 Диагностика звонка</span><input type="checkbox" id="sDiag" ${store.get("diag") === "1" ? "checked" : ""}></label>
+    <p class="note">Sandi ${window.SandiIOS ? "для iPhone и iPad" : native ? "для Android" : "· веб-версия"} · сервер ${esc(new URL(API).host)}</p>`);
+  $("#sPromo").onclick = openPromo;
+  $("#sDiag").onchange = (e) => store.set("diag", e.target.checked ? "1" : "0");
+  // подсказка для iPhone: уведомления работают, только если Sandi добавлен на экран «Домой»
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !native) {
+    const host = $("#iosHint");
+    const standalone = window.navigator.standalone === true;
+    if (host) host.innerHTML = standalone
+      ? `<p class="note" style="margin:6px 0">Sandi запущен с экрана «Домой» — включите уведомления и разрешите их, тогда сообщения будут приходить даже при закрытом Sandi.</p>`
+      : `<div class="note" style="margin:6px 0;line-height:1.45"><b>Уведомления на iPhone</b><br>1. Откройте Sandi в <b>Safari</b><br>2. Кнопка «Поделиться» → «На экран Домой»<br>3. Запустите Sandi с появившейся иконки<br>4. Здесь включите «Уведомления» и разрешите их</div>`;
+  }
+  $("#nTest").onclick = async () => {
+    // проверка уведомлений: на телефоне — системное, в браузере — через service worker
+    if (native?.testNotify) { native.testNotify(); toast("Проверка отправлена", "Системное уведомление появится сверху"); return; }
+    if (Notification.permission !== "granted") { const p = await Notification.requestPermission(); if (p !== "granted") { toast("Уведомления запрещены", "Разрешите их в настройках браузера", { err: true }); return; } }
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      if (reg) await reg.showNotification("Sandi", { body: "Уведомления работают 🎉", tag: "test", icon: "icon-192.png" });
+      else new Notification("Sandi", { body: "Уведомления работают 🎉" });
+    } catch (e) { toast("Не получилось", e.message, { err: true }); }
+  };
+  $("#sNotif").onchange = (e) => {
+    store.set("notif", e.target.checked ? "1" : "0"); native?.setNotifications?.(e.target.checked);
+    if (!native) e.target.checked ? enablePush() : pushOff(); // iPhone/iPad и браузер: уведомления при закрытом Sandi
+  };
+  $("#sVib")?.addEventListener("change", (e) => store.set("vib", e.target.checked ? "1" : "0"));
+  bindMoreSettings(openSettings);
+  $("#sheet").querySelectorAll("[data-fs]").forEach(b => b.onclick = () => { store.set("fs", b.dataset.fs); applyFont(); openSettings(); });
+}
+function applyFont() { document.documentElement.style.setProperty("--fs", (store.get("fs") || 16) + "px"); }
+const _vibrate = vibrate;
+vibrate = (ms) => { if (store.get("vib") !== "0") _vibrate(ms); };
+
+// ---------------- запуск ----------------
+applyFont();
+(async () => {
+  if (!token) return showAuth();
+  try { await startMain(); }
+  catch (e) {
+    if (e.status === 401) return;
+    $("#auth").classList.remove("hidden"); showStep("loginForm"); say(e.message);
+    setTimeout(() => token && startMain().catch(() => {}), 5000);
+  }
+})();

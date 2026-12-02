@@ -348,6 +348,14 @@ footer .links{margin:0}
 <div class="toast" id="toast"><img src="img/logo.png" alt=""><div><b>Загрузка началась</b><small>Откройте Sandi.exe из папки «Загрузки»</small></div></div>
 
 <script>
+  // Ссылки на файлы берём из GitHub Releases — прямые скачивания без промежуточных страниц
+  window.SANDI_FILES = {
+    win: "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/Sandi.exe",
+    android: "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/Sandi.apk",
+    ios: "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/Sandi.ipa"
+  };
+</script>
+<script>
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
 const FILES = window.SANDI_FILES || { win: "/download", android: "/Sandi.apk", ios: "/Sandi.ipa" };

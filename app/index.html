@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0E1226">
+<title>Sandi</title>
+<link rel="icon" href="logo.png">
+<!-- iPhone / iPad: значок на экране «Домой», открывается во весь экран без строки Safari -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sandi">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="app.css?v=9">
+</head>
+<body>
+<div class="glow"><i></i><i></i></div>
+
+<!-- ===== Вход и регистрация ===== -->
+<section id="auth" class="view">
+  <div class="auth-card">
+    <img class="logo" src="logo.png" alt="">
+    <div class="brand">SAND<b>I</b></div>
+    <div class="tag">мессенджер с ИИ-помощником</div>
+
+    <form id="loginForm" class="step">
+      <h2>Вход</h2>
+      <label>Почта<input id="loginEmail" type="email" autocomplete="email" inputmode="email" required></label>
+      <label>Пароль<input id="loginPass" type="password" autocomplete="current-password"></label>
+      <button class="primary" type="submit">Войти</button>
+      <div class="row-links"><a href="#" id="forgotLink">Забыли пароль?</a><a href="#" id="registerLink">Создать аккаунт</a></div>
+    </form>
+
+    <form id="emailForm" class="step hidden">
+      <h2 id="emailTitle">Регистрация</h2>
+      <p class="hint">Пришлём 6-значный код на почту.</p>
+      <label>Почта<input id="codeEmail" type="email" autocomplete="email" inputmode="email" required></label>
+      <button class="primary" type="submit">Получить код</button>
+      <div class="row-links"><a href="#" class="toLogin">← Ко входу</a></div>
+    </form>
+
+    <form id="codeForm" class="step hidden">
+      <h2>Код из письма</h2>
+      <p class="hint">Отправили на <b id="codeTo"></b>. Проверьте и папку «Спам».</p>
+      <input id="codeInput" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••">
+      <button class="primary" type="submit">Продолжить</button>
+      <div class="row-links"><a href="#" id="resendLink">Отправить ещё раз</a><a href="#" class="toLogin">← Ко входу</a></div>
+    </form>
+
+    <form id="nameForm" class="step hidden">
+      <h2>Ваш юзернейм</h2>
+      <p class="hint">По нему вас найдут друзья. 3–20 символов: латиница, цифры и _.</p>
+      <label>Юзернейм<input id="nameInput" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="например, sayzz"></label>
+      <button class="primary" type="submit">Сохранить</button>
+    </form>
+
+    <form id="passForm" class="step hidden">
+      <h2>Пароль</h2>
+      <p class="hint">Чтобы в следующий раз входить без кода. 8+ символов, буквы и цифры.</p>
+      <label>Новый пароль<input id="newPass" type="password" autocomplete="new-password"></label>
+      <button class="primary" type="submit">Сохранить пароль</button>
+      <div class="row-links"><a href="#" id="skipPass">Пропустить</a></div>
+    </form>
+
+    <div id="authMsg" class="msg"></div>
+  </div>
+</section>
+
+<!-- ===== Главный экран ===== -->
+<section id="main" class="view hidden">
+  <aside id="side">
+    <header class="side-head">
+      <button class="avatar-btn" id="meBtn" aria-label="Профиль"></button>
+      <h1>Чаты</h1>
+      <span class="conn" id="conn"><i></i><span>подключение…</span></span>
+      <button class="icon" id="menuBtn" aria-label="Меню">⋮</button>
+    </header>
+    <div class="search"><input id="search" type="search" placeholder="🔍  Найти человека или канал" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+    <nav class="tabs">
+      <button id="storiesBtn">◎ Истории</button>
+      <button id="notifBtn">🔔 Уведомления <span class="badge hidden" id="notifCount"></span></button>
+      <button id="aiBtn">✦ ИИ-помощник</button>
+    </nav>
+    <div id="stories" class="stories hidden"></div>
+<div id="list" class="list"></div>
+    <div id="results" class="list hidden"></div>
+    <button class="fab" id="fab" aria-label="Создать">✎</button>
+  </aside>
+
+  <main id="chat">
+    <div class="empty" id="emptyChat">
+      <img src="logo.png" alt=""><p>Выберите чат или найдите человека по юзернейму</p>
+    </div>
+    <header class="chat-head hidden" id="chatHead">
+      <button class="icon back" id="backBtn" aria-label="Назад">←</button>
+      <button class="who" id="whoBtn">
+        <span class="av" id="chatAv"></span>
+        <span class="who-text"><b id="chatTitle"></b><small id="chatStatus"></small></span>
+      </button>
+      <button class="icon hidden" id="audioCallBtn" aria-label="Аудиозвонок">📞</button>
+      <button class="icon hidden" id="videoCallBtn" aria-label="Видеозвонок">📹</button>
+      <button class="icon" id="chatMenuBtn" aria-label="Ещё">⋮</button>
+    </header>
+    <div class="pinned hidden" id="pinned"></div>
+    <div class="msgs hidden" id="msgs"><div id="msgsInner"></div></div>
+    <div class="stickers hidden" id="stickers"></div>
+    <footer class="composer hidden" id="composer">
+      <button class="icon" id="stickerBtn" aria-label="Стикеры">☺</button>
+      <button class="icon" id="fileBtn" aria-label="Фото, видео или файл">📎</button>
+      <textarea id="input" rows="1" placeholder="Сообщение…"></textarea>
+      <button class="icon" id="dictateBtn" aria-label="Набор голосом">🗣</button>
+      <button class="icon" id="circleBtn" aria-label="Кружок">⭕</button>
+      <button class="round" id="sendBtn" aria-label="Отправить">🎤</button>
+    </footer>
+    <input type="file" id="fileInput" multiple hidden>
+    <footer class="recbar hidden" id="recbar">
+      <span class="dot"></span><span id="recTime">0:00</span><span class="rec-hint">Идёт запись…</span>
+      <button class="ghost" id="recCancel">Отмена</button>
+      <button class="round" id="recSend" aria-label="Отправить">➤</button>
+    </footer>
+    <footer class="subbar hidden" id="subbar"><button class="primary" id="subBtn">Подписаться</button></footer>
+  </main>
+</section>
+
+<!-- ===== Звонок ===== -->
+<section id="call" class="call hidden">
+  <img id="remoteVideo" class="remote hidden" alt="">
+  <div class="call-center" id="callCenter">
+    <span id="callAv"></span>
+    <h2 id="callName"></h2>
+    <p id="callStatus"></p>
+  </div>
+  <video id="localVideo" class="local hidden" muted playsinline autoplay></video>
+  <div class="call-btns" id="callIncomingBtns">
+    <button class="cbtn red" id="cDecline" aria-label="Отклонить">✕</button>
+    <button class="cbtn green" id="cAcceptA" aria-label="Ответить">📞</button>
+    <button class="cbtn green" id="cAcceptV" aria-label="Ответить с видео">📹</button>
+  </div>
+  <div class="call-btns hidden" id="callActiveBtns">
+    <button class="cbtn" id="cMute" aria-label="Микрофон">🎙</button>
+    <button class="cbtn" id="cCam" aria-label="Камера">📷</button>
+    <button class="cbtn" id="cFlip" aria-label="Сменить камеру">🔄</button>
+    <button class="cbtn red" id="cEnd" aria-label="Завершить">✕</button>
+  </div>
+</section>
+
+<!-- ===== Запись кружка ===== -->
+<section id="circleRec" class="circle-rec hidden">
+  <div class="circle-view"><video id="circleVideo" muted playsinline autoplay></video><svg viewBox="0 0 100 100"><circle id="circleRing" cx="50" cy="50" r="48"/></svg></div>
+  <div id="circleTime">Нажмите ● чтобы начать · до 60 с</div>
+  <div class="circle-btns">
+    <button class="ghost" id="circleCancel">Отмена</button>
+    <button class="cbtn red" id="circleGo" aria-label="Записать">●</button>
+    <button class="ghost" id="circleFlip">🔄</button>
+  </div>
+</section>
+
+<!-- ===== Всплывающие окна ===== -->
+<div class="sheet-wrap hidden" id="sheetWrap"><div class="sheet" id="sheet"></div></div>
+<div class="menu hidden" id="menu"></div>
+<div id="toasts"></div>
+
+<script src="signalr.min.js"></script>
+<script src="app.js?v=9"></script>
+<script src="extra.js?v=9"></script>
+<script src="lang-en.js?v=9"></script>
+<script src="more.js?v=9"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+name: Sandi iOS build
+
+# Собирает Sandi.ipa без подписи (подпись и установку делает Sideloadly).
+# Бесплатно: macOS-раннер GitHub Actions.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверить Xcode
+        run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Собрать Sandi.ipa
+        run: bash ios/build.sh
+
+      - name: Проверить, что приложение собралось
+        run: |
+          unzip -l ios/build/Sandi.ipa
+          test -f ios/build/Sandi.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sandi-ipa
+          path: ios/build/Sandi.ipa
+          retention-days: 30

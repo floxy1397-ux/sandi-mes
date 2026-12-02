@@ -9,7 +9,7 @@ import AVFoundation
 
 let SERVER = "https://entail-corned-sympathy.ngrok-free.dev"
 let APP_URL = URL(string: SERVER + "/app/")!
-let VERSION = "2.1.2"
+let VERSION = "2.1.3"
 let REFRESH_ID = "app.sandi.messenger.refresh"
 let BG = UIColor(red: 14 / 255, green: 18 / 255, blue: 38 / 255, alpha: 1)
 

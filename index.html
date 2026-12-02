@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandi — мессенджер для Windows</title>
+<meta name="description" content="Sandi — бесплатный мессенджер для Windows: чаты, группы, каналы, голосовые, кружки, звонки и ИИ-помощник.">
+<meta property="og:title" content="Sandi — мессенджер для Windows">
+<meta property="og:description" content="Чаты, группы, каналы, голосовые, кружки и звонки. Бесплатно.">
+<meta property="og:image" content="img/main.png">
+<meta name="theme-color" content="#0E1226">
+<link rel="icon" href="favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0E1226; --bg2:#141933; --text:#F2F5FF; --muted:#9AA3C0;
+  --blue:#3F48CC; --blueL:#8B93FF; --green:#22B14C; --greenL:#4ADE80;
+  --glass:rgba(255,255,255,.06); --glass2:rgba(255,255,255,.1); --line:rgba(255,255,255,.12);
+  --grad:linear-gradient(100deg,#3F48CC,#22B14C);
+  --r:22px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:Manrope,"Segoe UI",system-ui,sans-serif;line-height:1.55;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+img{max-width:100%;height:auto;display:block}
+.hero>*,.row>*,.grid>*{min-width:0}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+
+/* фон: синее и зелёное свечение, как в окне Sandi */
+.glow{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.glow i{position:absolute;border-radius:50%;filter:blur(110px);opacity:.55;animation:drift 18s ease-in-out infinite alternate}
+.glow i:nth-child(1){width:720px;height:720px;background:#3F48CC;left:-260px;top:-260px}
+.glow i:nth-child(2){width:760px;height:760px;background:#1E9E46;right:-300px;bottom:-320px;animation-delay:-6s;opacity:.4}
+.glow i:nth-child(3){width:420px;height:420px;background:#3F48CC;right:10%;top:30%;opacity:.18;animation-delay:-11s}
+@keyframes drift{to{transform:translate(60px,40px) scale(1.08)}}
+
+/* шапка */
+header{position:sticky;top:0;z-index:20;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:rgba(14,18,38,.6);border-bottom:1px solid transparent;transition:border-color .3s}
+header.scrolled{border-color:var(--line)}
+.nav{display:flex;align-items:center;gap:28px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:.5px}
+.brand img{width:34px;height:34px;border-radius:9px}
+.brand b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.links{display:flex;gap:26px;margin-left:12px}
+.links a{color:var(--muted);font-weight:600;font-size:15px;transition:color .2s}
+.links a:hover{color:var(--text)}
+.nav .btn{margin-left:auto}
+
+/* кнопки */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;border-radius:999px;font-weight:700;font-size:15px;padding:11px 22px;border:1px solid var(--line);background:var(--glass);transition:transform .2s,box-shadow .3s,background .3s;cursor:pointer;white-space:nowrap}
+.btn:hover{transform:translateY(-2px);background:var(--glass2)}
+.btn.primary{background:var(--grad);border:0;box-shadow:0 10px 30px -10px rgba(34,177,76,.6)}
+.btn.primary:hover{box-shadow:0 16px 40px -10px rgba(63,72,204,.8)}
+.btn.big{padding:16px 30px;font-size:17px}
+.btn svg{width:20px;height:20px}
+.btn.apk svg{color:#4ADE80}
+.btn.web svg{color:#C9D1FF}
+.soon{font-size:12px;font-weight:800;background:rgba(74,222,128,.18);color:#4ADE80;border-radius:999px;padding:2px 8px}
+
+/* первый экран */
+.hero{padding:70px 0 40px;display:grid;grid-template-columns:1fr 1.15fr;gap:50px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--glass);border-radius:999px;padding:6px 14px 6px 6px;font-size:14px;font-weight:600;color:var(--muted);transition:background .2s}
+.pill:hover{background:var(--glass2)}
+.pill span{background:var(--grad);color:#fff;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:800}
+h1{font-size:clamp(40px,5.6vw,68px);line-height:1.04;font-weight:800;letter-spacing:-1.5px;margin:22px 0 18px}
+h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:19px;color:var(--muted);max-width:520px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin:30px 0 16px}
+.req{font-size:14px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 16px}
+.req span::before{content:"✓ ";color:var(--greenL);font-weight:800}
+.shot{position:relative}
+.shot>img{border-radius:var(--r);box-shadow:0 40px 80px -30px rgba(0,0,0,.8),0 0 0 1px var(--line)}
+.float{position:absolute;right:-18px;bottom:-34px;width:64%;border-radius:18px;box-shadow:0 30px 60px -20px rgba(0,0,0,.9);animation:bob 5s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-12px)}}
+
+/* секции */
+section{padding:90px 0 20px}
+.kicker{color:var(--greenL);font-weight:800;font-size:13px;letter-spacing:2.5px;text-transform:uppercase}
+h2{font-size:clamp(30px,4vw,46px);line-height:1.12;font-weight:800;letter-spacing:-1px;margin:10px 0 14px}
+.sub{color:var(--muted);font-size:18px;max-width:640px}
+.center{text-align:center}.center .sub{margin:0 auto}
+
+/* витрина */
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:44px}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:22px;transition:transform .3s,background .3s,border-color .3s}
+.card:hover{transform:translateY(-4px);background:var(--glass2);border-color:rgba(255,255,255,.2)}
+.ico{width:48px;height:48px;border-radius:50%;background:var(--grad);display:grid;place-items:center;font-size:23px;margin-bottom:14px}
+.grid .card{text-align:left}
+.card h3{font-size:18px;font-weight:700;margin-bottom:4px}
+.card p{color:var(--muted);font-size:15px}
+
+/* строки возможностей */
+.row{display:grid;grid-template-columns:1fr 1.25fr;gap:60px;align-items:center;margin-top:90px}
+.row.flip .text{order:2}
+.row .text h2{font-size:clamp(28px,3.4vw,40px)}
+.row ul{list-style:none;margin-top:20px;display:grid;gap:12px}
+.row li{display:flex;gap:12px;color:var(--muted);font-size:16.5px}
+.row li b{color:var(--text);font-weight:700}
+.row li::before{content:"";flex:0 0 22px;height:22px;border-radius:50%;background:var(--grad) center/12px no-repeat;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E"),var(--grad);margin-top:2px}
+.row .pic img{border-radius:var(--r);box-shadow:0 30px 70px -30px rgba(0,0,0,.9),0 0 0 1px var(--line)}
+
+/* шаги */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:44px;counter-reset:s}
+.step{position:relative;padding-top:64px}
+.step::before{counter-increment:s;content:counter(s);position:absolute;left:22px;top:20px;width:34px;height:34px;border-radius:50%;background:var(--grad);display:grid;place-items:center;font-weight:800}
+
+/* что нового */
+.news{display:grid;gap:14px;margin-top:40px}
+.ver{display:grid;grid-template-columns:130px 1fr;gap:20px;align-items:start}
+.ver .tag{font-weight:800;font-size:22px}
+.ver .tag small{display:block;font-size:13px;color:var(--muted);font-weight:600}
+.ver h3{font-size:18px;margin-bottom:6px}
+.ver ul{color:var(--muted);padding-left:18px;font-size:15.5px}
+.ver.new{border-color:rgba(74,222,128,.45);background:linear-gradient(120deg,rgba(63,72,204,.18),rgba(34,177,76,.14))}
+.more{margin-top:14px}
+.hidden{display:none}
+
+/* вопросы */
+.faq{max-width:820px;margin:40px auto 0;display:grid;gap:12px}
+details{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:0 22px;transition:background .3s}
+details[open]{background:var(--glass2)}
+summary{cursor:pointer;list-style:none;padding:20px 0;font-weight:700;font-size:17px;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:24px;line-height:1;color:var(--greenL);transition:transform .3s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{color:var(--muted);padding:0 0 20px;font-size:16px}
+
+/* финальный призыв */
+.final{margin:100px auto 0;text-align:center;padding:60px 24px;border-radius:32px;border:1px solid var(--line);background:linear-gradient(120deg,rgba(63,72,204,.35),rgba(34,177,76,.28))}
+.final img{width:84px;height:84px;border-radius:22px;margin:0 auto 18px;box-shadow:0 20px 40px -14px rgba(0,0,0,.8)}
+.final .cta{justify-content:center}
+
+footer{margin-top:80px;border-top:1px solid var(--line);padding:30px 0 40px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 30px;align-items:center}
+footer .links{margin:0}
+
+/* всплывающая подсказка после нажатия «Скачать» */
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140%);background:#1A1F36;border:1px solid var(--line);border-radius:18px;padding:14px 20px;display:flex;gap:14px;align-items:center;box-shadow:0 20px 50px -10px rgba(0,0,0,.8);transition:transform .45s cubic-bezier(.2,.9,.3,1.2);z-index:50;width:max-content;max-width:calc(100% - 32px)}
+.toast.show{transform:translate(-50%,0)}
+.toast img{width:40px;height:40px;border-radius:10px}
+.toast b{display:block}.toast small{color:var(--muted);font-size:13.5px}
+
+/* плавное появление при прокрутке */
+.reveal{opacity:0;transform:translateY(28px);transition:opacity .8s,transform .8s}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+
+@media (max-width:960px){
+  .hero,.row{grid-template-columns:1fr;gap:36px}
+  .row.flip .text{order:0}
+  .grid{grid-template-columns:repeat(2,1fr)}
+  .steps{grid-template-columns:1fr}
+  .links{display:none}
+  .float{right:-6px;bottom:-24px}
+}
+@media (max-width:520px){
+  .grid{grid-template-columns:1fr}
+  .ver{grid-template-columns:1fr;gap:6px}
+  .nav .btn{padding:9px 16px}
+  .hero{padding-top:40px}
+}
+</style>
+</head>
+<body>
+<div class="glow"><i></i><i></i><i></i></div>
+
+<header id="top">
+  <div class="wrap nav">
+    <a class="brand" href="#"><img src="img/logo.png" alt=""><span>SAND<b>I</b></span></a>
+    <nav class="links">
+      <a href="#features">Возможности</a>
+      <a href="#start">Как начать</a>
+      <a href="#news">Что нового</a>
+      <a href="#faq">Вопросы</a>
+    </nav>
+    <a class="btn primary dl" href="#">Скачать</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <div class="reveal">
+      <a class="pill" href="#news"><span>2.1.5</span> Новое: обои чата, свайпы и плавные анимации →</a>
+      <h1>Мессенджер, который <em>сделан с нуля</em></h1>
+      <p class="lead">Sandi — чаты, группы, каналы, голосовые, кружки и звонки в одном красивом окне. Бесплатно и без рекламы.</p>
+      <div class="cta">
+        <a class="btn primary big dl" href="#">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
+          Скачать для Windows
+        </a>
+        <a class="btn big apk" href="#">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22A11.4 11.4 0 0 0 12 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
+          Скачать для Android <span class="soon">скоро</span>
+        </a>
+        <a class="btn big web" href="app/" target="_blank" rel="noopener">
+          Веб-версия
+        </a>
+        <a class="btn big ios" href="#">Скачать для iPhone и iPad</a>
+      </div>
+      <div class="req"><span>Windows 10 и 11</span><span>64-бит</span><span class="size">79 МБ</span><span>Без установки</span></div>
+    </div>
+    <div class="shot reveal">
+      <img src="img/main.png" alt="Главный экран Sandi: список чатов и переписка" width="1500" height="968">
+      <img class="float" src="img/popup.png" alt="Всплывающее уведомление Sandi" width="568" height="146">
+    </div>
+  </div>
+
+  <!-- витрина возможностей -->
+  <section id="features" class="center">
+    <div class="kicker reveal">Возможности</div>
+    <h2 class="reveal">Всё, что нужно для общения</h2>
+    <p class="sub reveal">Как в больших мессенджерах — только своё.</p>
+    <div class="grid">
+      <div class="card reveal"><div class="ico">💬</div><h3>Личные чаты</h3><p>Мгновенная доставка, отметки «прочитано»</p></div>
+      <div class="card reveal"><div class="ico">👥</div><h3>Группы</h3><p>До 50 человек — весь класс в одном чате</p></div>
+      <div class="card reveal"><div class="ico">📢</div><h3>Каналы</h3><p>Публичные и частные, реакции и комментарии</p></div>
+      <div class="card reveal"><div class="ico">📞</div><h3>Звонки</h3><p>Аудио и видео прямо в личном чате</p></div>
+      <div class="card reveal"><div class="ico">🎤</div><h3>Голосовые</h3><p>До 2 минут, отправка в одно нажатие</p></div>
+      <div class="card reveal"><div class="ico">⭕</div><h3>Кружки</h3><p>Короткие видео с камеры до 60 секунд</p></div>
+      <div class="card reveal"><div class="ico">🔔</div><h3>Уведомления</h3><p>В углу экрана: от кого и что написали</p></div>
+      <div class="card reveal"><div class="ico">🔖</div><h3>Избранное</h3><p>Заметки и сохранённые сообщения</p></div>
+      <div class="card reveal"><div class="ico">✦</div><h3>ИИ-помощник</h3><p>Найдёт нужное сообщение по словам</p></div>
+      <div class="card reveal"><div class="ico">😀</div><h3>Стикеры</h3><p>Отдельная панель стикеров и эмодзи</p></div>
+      <div class="card reveal"><div class="ico">🎨</div><h3>Свои цвета</h3><p>Тёмная тема и два своих цвета оформления</p></div>
+      <div class="card reveal"><div class="ico">🌍</div><h3>Два языка</h3><p>Русский и English — переключение сразу</p></div>
+    </div>
+  </section>
+
+  <!-- подробнее -->
+  <div class="row">
+    <div class="text reveal">
+      <div class="kicker">Чаты</div>
+      <h2>Все разговоры — в одном списке</h2>
+      <p class="sub">Личные чаты, группы и каналы рядом. Непрочитанные видно сразу.</p>
+      <ul>
+        <li><span><b>Поиск людей</b> по @юзернейму и публичных каналов</span></li>
+        <li><span><b>Истории контактов</b> — кто сейчас в сети</span></li>
+        <li><span><b>Галочки</b> у официального канала и разработчика</span></li>
+      </ul>
+    </div>
+    <div class="pic reveal"><img src="img/main.png" alt="Список чатов Sandi" loading="lazy" width="1500" height="968"></div>
+  </div>
+
+  <div class="row flip">
+    <div class="text reveal">
+      <div class="kicker">Новое в 1.6</div>
+      <h2>Уведомления, как в Telegram на ПК</h2>
+      <p class="sub">Даже если Sandi свёрнут, вы увидите, кто написал и что.</p>
+      <ul>
+        <li><span><b>Аватарка, имя и текст</b> в углу экрана</span></li>
+        <li><span><b>Нажмите</b> — сразу откроется нужный чат</span></li>
+        <li><span><b>Звук</b> и показ можно выключить в настройках</span></li>
+      </ul>
+    </div>
+    <div class="pic reveal"><img src="img/popup-scene.png" alt="Всплывающее уведомление поверх окна Sandi" loading="lazy" width="1220" height="990"></div>
+  </div>
+
+  <div class="row">
+    <div class="text reveal">
+      <div class="kicker">Голос</div>
+      <h2>Голосовые, кружки и набор голосом</h2>
+      <p class="sub">Говорить быстрее, чем печатать.</p>
+      <ul>
+        <li><span><b>Голосовые</b> до 2 минут — «Отправить» прямо во время записи</span></li>
+        <li><span><b>Кружки</b> с веб-камеры до 60 секунд</span></li>
+        <li><span><b>Набор голосом</b> — Sandi напечатает текст за вас</span></li>
+      </ul>
+    </div>
+    <div class="pic reveal"><img src="img/voice.png" alt="Запись голосового сообщения в Sandi" loading="lazy" width="1500" height="990"></div>
+  </div>
+
+  <div class="row flip">
+    <div class="text reveal">
+      <div class="kicker">Новое в 1.6</div>
+      <h2>Избранное — чат с самим собой</h2>
+      <p class="sub">Заметки, списки и важные сообщения всегда под рукой.</p>
+      <ul>
+        <li><span><b>Правой кнопкой</b> по сообщению — «Сохранить в Избранное»</span></li>
+        <li><span><b>Копировать текст</b> любого сообщения</span></li>
+        <li><span><b>Видите только вы</b></span></li>
+      </ul>
+    </div>
+    <div class="pic reveal"><img src="img/saved.png" alt="Избранное в Sandi" loading="lazy" width="1500" height="968"></div>
+  </div>
+
+  <!-- как начать -->
+  <section id="start" class="center">
+    <div class="kicker reveal">Как начать</div>
+    <h2 class="reveal">Три шага — и вы в Sandi</h2>
+    <div class="steps">
+      <div class="card step reveal" style="text-align:left"><h3>Скачайте</h3><p>Нажмите «Скачать» — файл Sandi.exe сразу загрузится. Устанавливать ничего не нужно.</p></div>
+      <div class="card step reveal" style="text-align:left"><h3>Войдите по почте</h3><p>Введите почту — придёт 6-значный код. Потом можно задать пароль.</p></div>
+      <div class="card step reveal" style="text-align:left"><h3>Найдите друзей</h3><p>Придумайте @юзернейм и найдите друзей через поиск.</p></div>
+    </div>
+  </section>
+
+  <!-- что нового -->
+  <section id="news">
+    <div class="center">
+      <div class="kicker reveal">Что нового</div>
+      <h2 class="reveal">История обновлений</h2>
+      <p class="sub reveal">Обо всех обновлениях бот пишет в канал «Новости Sandi» внутри мессенджера.</p>
+    </div>
+    <div class="news" id="newsList"></div>
+    <div class="center more"><button class="btn" id="moreBtn">Показать все версии</button></div>
+  </section>
+
+  <!-- вопросы -->
+  <section id="faq">
+    <div class="center">
+      <div class="kicker reveal">Вопросы</div>
+      <h2 class="reveal">Коротко о главном</h2>
+    </div>
+    <div class="faq">
+      <details class="reveal"><summary>Sandi бесплатный?</summary><p>Да, полностью бесплатный и без рекламы.</p></details>
+      <details class="reveal"><summary>Как установить?</summary><p>Никак — просто скачайте Sandi.exe и запустите. Если Windows покажет предупреждение SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае»: так бывает с новыми программами без платной цифровой подписи.</p></details>
+      <details class="reveal"><summary>Как обновиться до новой версии?</summary><p>Скачайте Sandi.exe с этого сайта ещё раз и замените старый файл. Переписка хранится на сервере, поэтому ничего не пропадёт, а входить заново не придётся.</p></details>
+      <details class="reveal"><summary>Где хранятся мои сообщения?</summary><p>На сервере Sandi, чтобы они были доступны после перезапуска. Пароль хранится только в виде «отпечатка» (хеша), а голосовые и кружки видят только участники переписки.</p></details>
+      <details class="reveal"><summary>Есть версия для телефона?</summary><p>Да, есть приложение для Android 6 и новее — для телефонов и планшетов. Скачайте файл Sandi.apk кнопкой «Скачать для Android» и откройте его; если телефон спросит, разрешите установку из этого источника. Аккаунт и переписка те же, что на компьютере.</p></details>
+      <details class="reveal"><summary>А для iPhone и iPad?</summary><p>Приложение для iPhone и iPad можно скачать файлом Sandi.ipa — кнопка «Скачать для iPhone и iPad». Файл ставится через бесплатные программы Sideloadly или AltStore с вашим Apple ID: подпись живёт 7 дней, потом приложение ставится заново. А пока можно пользоваться веб-версией: кнопка «Веб-версия» открывает Sandi прямо в браузере.</p></details>
+      <details class="reveal"><summary>Что такое веб-версия?</summary><p>Это Sandi прямо в браузере — ничего не нужно скачивать. Тот же аккаунт и те же чаты, что в программе для Windows и на Android: группы, каналы, голосовые, кружки, звонки.</p></details>
+      <details class="reveal"><summary>Не приходит код на почту</summary><p>Проверьте папку «Спам». Повторно отправить код можно через минуту.</p></details>
+    </div>
+  </section>
+
+  <div class="final reveal">
+    <img src="img/logo.png" alt="">
+    <h2>Попробуйте Sandi</h2>
+    <p class="sub" style="margin:0 auto">Скачайте и напишите друзьям уже через минуту.</p>
+    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
+    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.1.5</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="img/logo.png" alt=""><span>SAND<b>I</b></span></a>
+    <span>© 2026 Sandi · мессенджер с ИИ-помощником</span>
+    <nav class="links" style="display:flex;margin-left:auto">
+      <a href="#features">Возможности</a><a href="#faq">Вопросы</a><a href="#top">Наверх ↑</a>
+    </nav>
+  </div>
+</footer>
+
+<div class="toast" id="toast"><img src="img/logo.png" alt=""><div><b>Загрузка началась</b><small>Откройте Sandi.exe из папки «Загрузки»</small></div></div>
+
+<script>
+// Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
+// Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
+const FILES = window.SANDI_FILES || { win: "/download", android: "/Sandi.apk", ios: "/Sandi.ipa" };
+const DOWNLOAD_URL = FILES.win;
+
+// История версий (как в канале «Новости Sandi»)
+const NEWS = [
+  { v: "2.1.5", d: "02.12.2026", t: "Обои и свайпы", a: ["Свои обои чата: 4 варианта и своё фото", "Светлая тема: белый фон и обводка сообщений", "Окна и меню закрываются свайпами", "Анимации на телефонах в 2 раза плавнее", "Голосовые без ограничения по длине, кружки — до минуты"] },
+  { v: "2.1", d: "18.11.2026", t: "Подарки и промокоды", a: ["188 подарков: каждая редкость в 5 раз больше", "Мифические подарки от 10 000 scoins", "Подарки рядом с ником — до трёх, как в Telegram", "Можно подарить подарок себе", "Промокоды: 8 символов, одноразовые, действуют полгода", "Звонки продолжаются в фоне на Android"] },
+  { v: "2.0", d: "16.11.2026", t: "Большое обновление", a: ["Истории на 24 часа — в веб-версии и на телефонах", "Боты со своим токеном", "Подарки за scoins и промокоды", "ИИ-помощник на DeepSeek отвечает по вашей переписке", "Фото, видео и любые файлы до 100 МБ", "Удаление сообщений у себя и у всех", "Звонки iPhone ↔ Android: исправлен звук"] },
+  { v: "1.7", d: "15.11.2026", t: "Уведомления, даже когда Sandi закрыт", a: ["Веб-версия Sandi прямо в браузере", "Сообщения приходят уведомлением, даже когда Sandi закрыт — на всех устройствах", "Windows: Sandi сворачивается в значок у часов и запускается вместе с Windows", "Android 1.2: фоновая служба уведомлений"] },
+  { v: "1.6", d: "11.11.2026", t: "Уведомления и Избранное", a: ["Всплывающие уведомления в углу экрана: от кого и что написали", "Звук уведомлений, выключается в настройках", "«Избранное» — личный чат для заметок", "«Копировать текст» и «Сохранить в Избранное» по правой кнопке", "Кнопка «Отправить» работает во время записи голосового"] },
+  { v: "1.5", d: "05.11.2026", t: "Официальный канал", a: ["Канал «Новости Sandi» — бот пишет о каждом обновлении", "Галочки у официального канала и аккаунта разработчика"] },
+  { v: "1.4", d: "05.11.2026", t: "Каналы", a: ["Публичные и частные каналы", "Реакции, комментарии, просмотры, закреплённый пост", "Админы, передача канала, уведомления"] },
+  { v: "1.3", d: "05.11.2026", t: "Связь с VPN и без", a: ["Sandi сам находит рабочий адрес сервера при обрыве связи"] },
+  { v: "1.2", d: "01.11.2026", t: "Группы и английский язык", a: ["Групповые чаты до 50 человек", "Английский язык интерфейса"] },
+  { v: "1.1", d: "01.11.2026", t: "Звонки и голосовые", a: ["Аудио- и видеозвонки", "Голосовые сообщения и кружки", "Набор текста голосом", "Аватарки"] },
+  { v: "1.0", d: "31.10.2026", t: "Первый выпуск", a: ["Вход по почте, юзернеймы, личные переписки", "Стикеры, темы оформления, ИИ-помощник"] },
+];
+
+const list = document.getElementById("newsList");
+NEWS.forEach((n, i) => {
+  const el = document.createElement("div");
+  el.className = "card ver" + (i === 0 ? " new" : "") + (i > 2 ? " hidden" : "");
+  el.innerHTML = `<div class="tag">${n.v}<small>${n.d}</small></div><div><h3>${n.t}</h3><ul>${n.a.map(x => `<li>${x}</li>`).join("")}</ul></div>`;
+  list.appendChild(el);
+});
+const more = document.getElementById("moreBtn");
+more.onclick = () => {
+  const hidden = list.querySelectorAll(".hidden");
+  if (hidden.length) { hidden.forEach(x => x.classList.remove("hidden")); more.textContent = "Свернуть"; }
+  else { [...list.children].slice(3).forEach(x => x.classList.add("hidden")); more.textContent = "Показать все версии"; }
+};
+
+// Кнопка «Скачать для Android»: пока APK не выложен (null) — показывает «скоро».
+// Когда APK будет на сайте, поставить: const ANDROID_URL = FILES.android;
+const ANDROID_URL = FILES.android;
+
+// iPhone и iPad — файл Sandi.ipa скачивается сразу
+// ставится через Sideloadly или AltStore: бесплатный Apple ID, подпись живёт 7 дней
+const IOS_URL = FILES.ios;
+document.querySelectorAll(".ios").forEach(a => {
+  a.href = IOS_URL; a.setAttribute("download", "Sandi.ipa");
+  a.addEventListener("click", () => {
+    toast.querySelector("b").textContent = "Загрузка началась";
+    toast.querySelector("small").textContent = "Откройте Sandi.ipa и установите через Sideloadly или AltStore";
+    toast.classList.add("show"); clearTimeout(window._t); window._t = setTimeout(() => toast.classList.remove("show"), 5000);
+  });
+});
+// Кнопки «Скачать»: файл скачивается сразу
+const toast = document.getElementById("toast");
+document.querySelectorAll(".apk").forEach(a => {
+  if (ANDROID_URL) {
+    a.href = ANDROID_URL; a.setAttribute("download", "Sandi.apk");
+    a.querySelector(".soon")?.remove();
+    a.addEventListener("click", () => {
+      toast.querySelector("b").textContent = "Загрузка началась";
+      toast.querySelector("small").textContent = "Откройте Sandi.apk и разрешите установку";
+      toast.classList.add("show"); clearTimeout(window._t); window._t = setTimeout(() => toast.classList.remove("show"), 5000);
+    });
+  } else {
+    a.addEventListener("click", e => {
+      e.preventDefault();
+      toast.querySelector("b").textContent = "Версия для Android скоро появится";
+      toast.querySelector("small").textContent = "Мы проверяем приложение — загляните чуть позже";
+      toast.classList.add("show"); clearTimeout(window._t); window._t = setTimeout(() => toast.classList.remove("show"), 5000);
+    });
+  }
+});
+document.querySelectorAll(".dl").forEach(a => {
+  a.href = DOWNLOAD_URL;
+  a.setAttribute("download", "Sandi.exe");
+  a.addEventListener("click", () => {
+    toast.querySelector("b").textContent = "Загрузка началась";
+    toast.querySelector("small").textContent = "Откройте Sandi.exe из папки «Загрузки»";
+    toast.classList.add("show");
+    clearTimeout(window._t); window._t = setTimeout(() => toast.classList.remove("show"), 5000);
+  });
+});
+
+// Тень у шапки при прокрутке
+const header = document.getElementById("top");
+addEventListener("scroll", () => header.classList.toggle("scrolled", scrollY > 10), { passive: true });
+
+// Плавное появление блоков
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .12 });
+document.querySelectorAll(".reveal").forEach((el, i) => { el.style.transitionDelay = (i % 4) * 70 + "ms"; io.observe(el); });
+</script>
+</body>
+</html>

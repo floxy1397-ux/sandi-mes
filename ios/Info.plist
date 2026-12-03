@@ -7,8 +7,8 @@
 	<key>CFBundleDisplayName</key><string>Sandi</string>
 	<key>CFBundleExecutable</key><string>Sandi</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>2.1.3</string>
-	<key>CFBundleVersion</key><string>5</string>
+	<key>CFBundleShortVersionString</key><string>2.1.4</string>
+	<key>CFBundleVersion</key><string>6</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleDevelopmentRegion</key><string>ru</string>
 	<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
@@ -19,6 +19,20 @@
 	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 
 	<!-- экран запуска (без него iPhone показал бы Sandi с чёрными полосами) -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key><false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key><string>Default</string>
+					<key>UISceneDelegateClassName</key><string>Sandi.SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIImageRespectsSafeAreaInsets</key><true/>

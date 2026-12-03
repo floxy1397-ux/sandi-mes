@@ -9,7 +9,7 @@ import AVFoundation
 
 let SERVER = "https://entail-corned-sympathy.ngrok-free.dev"
 let APP_URL = URL(string: SERVER + "/app/")!
-let VERSION = "2.1.3"
+let VERSION = "2.1.4"
 let REFRESH_ID = "app.sandi.messenger.refresh"
 let BG = UIColor(red: 14 / 255, green: 18 / 255, blue: 38 / 255, alpha: 1)
 
@@ -65,7 +65,6 @@ enum Audio {
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -73,12 +72,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         BGTaskScheduler.shared.register(forTaskWithIdentifier: REFRESH_ID, using: nil) { task in
             if let t = task as? BGAppRefreshTask { Background.handle(t) } else { task.setTaskCompleted(success: false) }
         }
-        let w = UIWindow(frame: UIScreen.main.bounds)
-        w.backgroundColor = BG
-        w.rootViewController = WebController()
-        w.makeKeyAndVisible()
-        window = w
         return true
+    }
+
+    // iOS 27 требует жизненный цикл сцен: окно создаёт SceneDelegate, иначе система закрывает приложение при запуске.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        UISceneConfiguration(name: "Default", sessionRole: connectingSceneSession.role)
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
@@ -95,7 +95,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         if let key = response.notification.request.content.userInfo["key"] as? String, !key.isEmpty {
-            (window?.rootViewController as? WebController)?.openChat(key)
+            WebController.current?.openChat(key)
         }
         completionHandler()
     }
@@ -104,6 +104,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([])
+    }
+}
+
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let ws = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: ws)
+        w.backgroundColor = BG
+        w.rootViewController = WebController()
+        w.makeKeyAndVisible()
+        window = w
     }
 }
 
@@ -267,6 +280,7 @@ enum Background {
 class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     var web: WKWebView!
     var splash: UIView!
+    static weak var current: WebController?
     var pendingChat: String?
     var showingOffline = false
 
@@ -364,6 +378,7 @@ class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScr
         let nc = NotificationCenter.default
         nc.addObserver(self, selector: #selector(becameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(resignedActive), name: UIApplication.willResignActiveNotification, object: nil)
+        WebController.current = self
         load()
     }
 

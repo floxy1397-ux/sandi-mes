@@ -10,7 +10,7 @@ mkdir -p "$APP"
 
 # 1. код
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios14.0 -O -parse-as-library Sandi.swift -o "$APP/Sandi"
+xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios14.0 -O -parse-as-library -module-name Sandi Sandi.swift -o "$APP/Sandi"
 
 # 2. описание приложения и значки
 cp Info.plist "$APP/Info.plist"

@@ -241,7 +241,7 @@ enum Background {
         task.expirationHandler = { job?.cancel() }
     }
 
-'    /// Догоняющие уведомления: забираем накопившееся на сервере и показываем после пробуждения.
+    /// Догоняющие уведомления: забираем накопившееся на сервере и показываем после пробуждения.
     static var lastCatchUp = Date.distantPast
     static func catchUp() {
         guard let s = session else { return }
@@ -282,7 +282,7 @@ enum Background {
         }.resume()
     }
 
-    static func watchShortly() {'
+    static func watchShortly() {
         guard session != nil, !watching else { return }
         let app = UIApplication.shared
         var id = UIBackgroundTaskIdentifier.invalid

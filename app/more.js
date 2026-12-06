@@ -216,6 +216,7 @@ function bindMoreSettings(reopen) {
   $("#sSound").onchange = (e) => { store.set("sound", e.target.checked ? "1" : "0"); if (e.target.checked) playPing(); };
   $("#sTest").onclick = () => {
     playPing(); vibrate(60);
+    if (native?.testNotify) { native.testNotify(); toast("Проверка отправлена", "Системное уведомление появится сверху"); return; }
     toast("Sandi", "Так будут выглядеть уведомления о новых сообщениях.");
     if (native?.notify) native.notify("Sandi", Lang.on() ? Lang.tr("Так будут выглядеть уведомления о новых сообщениях.") : "Так будут выглядеть уведомления о новых сообщениях.", "");
   };

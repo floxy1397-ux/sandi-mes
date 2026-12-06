@@ -9,7 +9,7 @@ import AVFoundation
 
 let SERVER = "https://entail-corned-sympathy.ngrok-free.dev"
 let APP_URL = URL(string: SERVER + "/app/")!
-let VERSION = "2.1.5"
+let VERSION = "2.1.6"
 let REFRESH_ID = "app.sandi.messenger.refresh"
 let BG = UIColor(red: 14 / 255, green: 18 / 255, blue: 38 / 255, alpha: 1)
 
@@ -103,7 +103,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     // пока Sandi открыт, сообщения показывает сам Sandi — системное уведомление не нужно
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([])
+        completionHandler([.banner, .list, .sound])
     }
 }
 
@@ -203,7 +203,21 @@ enum Notifier {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    static func show(title: String, text: String, key: String?) {
+'    /// Пробное уведомление (кнопка «Проверить уведомление»): показываем системный баннер сразу.
+    static func test() {
+        ask()
+        let c = UNMutableNotificationContent()
+        c.title = "Sandi"
+        c.body = "Так будут выглядеть уведомления о новых сообщениях."
+        c.sound = .default
+        c.userInfo = ["key": ""]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: UUID().uuidString,
+            content: c,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 0.4, repeats: false)))
+    }
+
+    static func show(title: String, text: String, key: String?) {'
         guard enabled else { return }
         let c = UNMutableNotificationContent()
         c.title = title
@@ -509,6 +523,8 @@ class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScr
             if UIApplication.shared.applicationState != .active && !Background.watching {
                 Notifier.show(title: str(0), text: str(1), key: str(2))
             }
+        case "testNotify":
+            Notifier.test()
         case "vibrate":
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         case "setNotifications":

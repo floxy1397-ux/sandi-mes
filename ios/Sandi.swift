@@ -203,7 +203,7 @@ enum Notifier {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-'    /// Пробное уведомление (кнопка «Проверить уведомление»): показываем системный баннер сразу.
+    /// Пробное уведомление (кнопка «Проверить уведомление»): показываем системный баннер сразу.
     static func test() {
         ask()
         let c = UNMutableNotificationContent()
@@ -217,7 +217,7 @@ enum Notifier {
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 0.4, repeats: false)))
     }
 
-    static func show(title: String, text: String, key: String?) {'
+    static func show(title: String, text: String, key: String?) {
         guard enabled else { return }
         let c = UNMutableNotificationContent()
         c.title = title

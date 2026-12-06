@@ -9,7 +9,7 @@ import AVFoundation
 
 let SERVER = "https://entail-corned-sympathy.ngrok-free.dev"
 let APP_URL = URL(string: SERVER + "/app/")!
-let VERSION = "2.1.4"
+let VERSION = "2.1.5"
 let REFRESH_ID = "app.sandi.messenger.refresh"
 let BG = UIColor(red: 14 / 255, green: 18 / 255, blue: 38 / 255, alpha: 1)
 
@@ -118,6 +118,21 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         w.makeKeyAndVisible()
         window = w
     }
+
+    /// Вернулись в Sandi: показываем то, что пришло, пока телефон спал.
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        Background.catchUp()
+    }
+
+    /// Свернули Sandi: держимся в фоне и продолжаем слушать сервер.
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        Background.schedule()
+        Background.watchShortly()
+        if UserDefaults.standard.string(forKey: "token")?.isEmpty == false {
+            KeepAlive.start()
+            Background.watchAlways()
+        }
+    }
 }
 
 // MARK: - Живость в фоне
@@ -126,6 +141,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 enum KeepAlive {
     static var player: AVAudioPlayer?
     static var running = false
+
+    static var observingInterruptions = false
 
     static func start() {
         guard !running else { return }
@@ -140,6 +157,20 @@ enum KeepAlive {
         p.play()
         player = p
         running = true
+        observeInterruptions()
+    }
+
+    /// Прерывания аудиосессии (звонок, будильник, другое приложение) — после них снова включаем тишину.
+    static func observeInterruptions() {
+        guard !observingInterruptions else { return }
+        observingInterruptions = true
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
+            guard running, let info = n.userInfo,
+                  let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            try? AVAudioSession.sharedInstance().setActive(true, options: [])
+            player?.play()
+        }
     }
 
     static func stop() {
@@ -200,7 +231,7 @@ enum Background {
     static func schedule() {
         guard session != nil else { return }
         let r = BGAppRefreshTaskRequest(identifier: REFRESH_ID)
-        r.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 5 * 60)
         try? BGTaskScheduler.shared.submit(r)
     }
 
@@ -210,7 +241,48 @@ enum Background {
         task.expirationHandler = { job?.cancel() }
     }
 
-    static func watchShortly() {
+'    /// Догоняющие уведомления: забираем накопившееся на сервере и показываем после пробуждения.
+    static var lastCatchUp = Date.distantPast
+    static func catchUp() {
+        guard let s = session else { return }
+        guard Date().timeIntervalSince(lastCatchUp) > 8 else { return }
+        lastCatchUp = Date()
+        let d = UserDefaults.standard
+        let after = (d.object(forKey: "after") as? NSNumber)?.int64Value ?? 0
+        guard after > 0 else { return } // первый запуск: старую историю не показываем
+        guard let url = URL(string: "\(s.server)/alerts/wait?after=\(after)") else { return }
+        var rq = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        rq.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
+        rq.setValue("1", forHTTPHeaderField: "ngrok-skip-browser-warning")
+        rq.setValue("SandiIOS/\(VERSION)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: rq) { data, response, _ in
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, let data,
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+            let last = (obj["last"] as? NSNumber)?.int64Value ?? after
+            let items = (obj["items"] as? [[String: Any]]) ?? []
+            if items.isEmpty {
+                if after < last { d.set(NSNumber(value: last), forKey: "after") }
+                return
+            }
+            var next = after
+            for it in items { next = max(next, (it["id"] as? NSNumber)?.int64Value ?? 0) }
+            DispatchQueue.main.async {
+                if items.count == 1, let it = items.first {
+                    Notifier.show(title: it["title"] as? String ?? "Sandi",
+                                  text: it["text"] as? String ?? "",
+                                  key: it["key"] as? String)
+                } else {
+                    let chats = Set(items.compactMap { $0["title"] as? String }).count
+                    Notifier.show(title: "Sandi",
+                                  text: "\(items.count) новых сообщений" + (chats > 1 ? " в \(chats) чатах" : ""),
+                                  key: nil)
+                }
+            }
+            d.set(NSNumber(value: items.count < 50 ? max(next, last) : next), forKey: "after")
+        }.resume()
+    }
+
+    static func watchShortly() {'
         guard session != nil, !watching else { return }
         let app = UIApplication.shared
         var id = UIBackgroundTaskIdentifier.invalid

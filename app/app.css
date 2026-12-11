@@ -368,3 +368,11 @@ html.light .b.me{border-color:rgba(255,255,255,.4)}
 /* текст в сообщениях читаемый при любом фоне */
 .b,.b .t{text-shadow:0 0 1px rgba(0,0,0,.001)}
 html.light .b:not(.me),html.light .b:not(.me) .t{color:#141A33}
+/* ---------- посты канала и закреплённое: плотный фон, чтобы были читаемы на любых обоях ---------- */
+.b.post{background:rgba(18,24,46,.94)}
+html.light .b.post{background:#ffffff;border-color:rgba(20,30,70,.16);color:#141A33}
+html.light .pinned{background:#ffffff}
+html:not(.light) .pinned{background:rgba(18,24,46,.92)}
+/* текст внутри поста и комментарии — с контрастным цветом */
+html.light .b.post .post-foot{color:#5A6386}
+html.light .b.post a{color:#1d4ed8}

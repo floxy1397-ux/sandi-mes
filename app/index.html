@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sandi">
 <meta name="format-detection" content="telephone=no">
-<link rel="stylesheet" href="app.css?v=13">
+<link rel="stylesheet" href="app.css?v=14">
 </head>
 <body>
 <div class="glow"><i></i><i></i></div>
@@ -124,6 +124,19 @@
     </footer>
     <footer class="subbar hidden" id="subbar"><button class="primary" id="subBtn">Подписаться</button></footer>
   </main>
+  <section id="callsPage" class="page hidden">
+    <header class="page-head">
+      <h2>Звонки</h2>
+      <button class="icon" id="callsRefresh" aria-label="Обновить">⟳</button>
+    </header>
+    <div id="callsList" class="list"></div>
+  </section>
+
+  <nav id="tabbar" class="tabbar" aria-label="Основные разделы">
+    <button data-tab="chats" class="on"><i>💬</i><span>Чаты</span><em id="tabBadge" class="hidden"></em></button>
+    <button data-tab="calls"><i>📞</i><span>Звонки</span></button>
+    <button data-tab="settings"><i>⚙️</i><span>Настройки</span></button>
+  </nav>
 </section>
 
 <!-- ===== Звонок ===== -->
@@ -165,9 +178,9 @@
 <div id="toasts"></div>
 
 <script src="signalr.min.js"></script>
-<script src="app.js?v=13"></script>
-<script src="extra.js?v=13"></script>
-<script src="lang-en.js?v=13"></script>
-<script src="more.js?v=13"></script>
+<script src="app.js?v=14"></script>
+<script src="extra.js?v=14"></script>
+<script src="lang-en.js?v=14"></script>
+<script src="more.js?v=14"></script>
 </body>
 </html>

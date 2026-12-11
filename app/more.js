@@ -42,7 +42,8 @@ function applyLook() {
   html.light .sheet::before{background:rgba(20,30,70,.2)}
   html.light .search input,html.light .composer textarea,html.light label input,html.light .field{background:#fff}
   html.light .day{background:rgba(20,30,70,.08)}
-  html.light .b.post{background:rgba(20,30,70,.06)}
+  html.light .b.post{background:#ffffff;border-color:rgba(20,30,70,.16);color:#141A33}
+html.light .pinned{background:#fff}
   html.light .b a{color:#1d4ed8}html.light .b.me a{color:#fff}
   /* светлая тема: панели, которые были жёстко тёмными, тоже светлеют — иначе текст не читается */
   html.light .menu,html.light .toast{background:#fff;color:var(--text);border-color:rgba(20,30,70,.12);box-shadow:0 14px 34px -12px rgba(20,30,70,.35)}

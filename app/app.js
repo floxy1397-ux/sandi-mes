@@ -1523,6 +1523,11 @@ async function clearAppCache() {
   toast("Кэш очищен", mb >= 0.1 ? `Освобождено ${mb.toFixed(1)} МБ` : "Готово, можно продолжать");
   setTimeout(() => location.reload(), 900);
 }
+// кнопка создания — в верхнюю панель рядом с меню (маленькая, стеклянная)
+(function moveFab() {
+  const fab = $("#fab"), head = document.querySelector("#side .side-head");
+  if (fab && head) head.insertBefore(fab, $("#menuBtn"));
+})();
 // ---------------- запуск ----------------
 applyFont();
 (async () => {

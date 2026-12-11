@@ -905,7 +905,7 @@ window.sandiOpenChat = (key) => { if (me) openChat(key); };
 
 // ---------------- окна снизу и меню ----------------
 function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetWrap").classList.remove("hidden"); }
-function closeSheet() { if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
+function closeSheet() { if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.remove("page-mode"); $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
 $("#sheetWrap").onclick = (e) => { if (e.target.id === "sheetWrap") closeSheet(); };
 
 // ---------- свайпы: окна и меню закрываются движением пальца, плавно ----------
@@ -1003,6 +1003,8 @@ $("#chatMenuBtn").onclick = (e) => {
   if (c.type === "group") items.push(["🚪 Выйти из группы", async () => { if (confirm("Выйти из группы «" + c.title + "»?")) try { await post(`/groups/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
   if (c.type === "channel" && c.role && c.role !== "owner") items.push(["🚪 Отписаться", async () => { if (confirm("Отписаться от канала?")) try { await post(`/channels/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
   if (c.type === "user" && !c.saved) { items.push(["📞 Аудиозвонок", () => startCall(false)]); items.push(["📹 Видеозвонок", () => startCall(true)]); items.push(["🎁 Подарить", () => openGifts(c.username)]); }
+      items.push([c.blocked ? "✅ Разблокировать" : "🚫 Заблокировать", () => toggleBlock(c.username, !c.blocked)]);
+      items.push(["🗑 Удалить переписку", () => deleteChatWith(c.username)]);
   showMenu(items, r.right, r.bottom);
 };
 
@@ -1011,8 +1013,12 @@ async function openInfo() {
   if (c.type === "user") {
     openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)} ${badgeFor(c)}</h3>
       <p class="note">${c.saved ? "Заметки и сохранённые сообщения. Видите только вы." : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi" : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера" : esc(lastSeenText(c.online, c.lastSeen))}</p></div>
-      ${c.saved ? "" : `<button class="rowbtn" id="ciSearch">🔍 <span>Найти в переписке</span></button>`}`);
+        ${c.saved ? "" : `<button class="rowbtn" id="ciSearch">🔍 <span>Найти в переписке</span></button>`}
+        ${c.saved ? "" : `<button class="rowbtn" id="ciBlock">${c.blocked ? "✅" : "🚫"} <span>${c.blocked ? "Разблокировать" : "Заблокировать"}</span></button>`}
+        ${c.saved ? "" : `<button class="rowbtn danger" id="ciDelete">🗑 <span>Удалить переписку</span></button>`}`);
     $("#ciSearch")?.addEventListener("click", () => searchInChat(c));
+      $("#ciBlock")?.addEventListener("click", () => toggleBlock(c.username, !c.blocked));
+      $("#ciDelete")?.addEventListener("click", () => deleteChatWith(c.username));
   } else if (c.type === "group") {
     try {
       const g = await api(`/groups/${c.id}`);
@@ -1357,18 +1363,42 @@ function openPromo() {
   };
 }
 
-function openSettings() {
+function openSettings(opts) {
+  const page = !!(opts && opts.page);
   const size = +(store.get("fs") || 16);
-  openSheet(`<h3>Настройки</h3>
-    <label class="switch"><span>🔔 Уведомления о сообщениях</span><input type="checkbox" id="sNotif" ${store.get("notif") === "0" ? "" : "checked"}></label>
-    ${IOS ? "" : `<label class="switch"><span>📳 Вибрация</span><input type="checkbox" id="sVib" ${store.get("vib") === "0" ? "" : "checked"}></label>`}
-    <div class="switch"><span>🔠 Размер текста</span><span class="chips" style="margin:0">${[14, 16, 18, 20].map(s => `<button data-fs="${s}" class="${s === size ? "on" : ""}">${s}</button>`).join("")}</span></div>
-    ${moreSettingsHtml()}
-    <button class="rowbtn" id="sPromo">🎟 <span>Ввести промокод</span></button>
-    <div id="iosHint"></div>
-    <button class="rowbtn" id="nTest">🔔 <span>Проверить уведомление</span></button>
-    <label class="switch"><span>🔧 Диагностика звонка</span><input type="checkbox" id="sDiag" ${store.get("diag") === "1" ? "checked" : ""}></label>
-    <p class="note">Sandi ${window.SandiIOS ? "для iPhone и iPad" : native ? "для Android" : "· веб-версия"} · сервер ${esc(new URL(API).host)}</p>`);
+  const head = page
+    ? `<div class="sheet-head"><button class="icon" id="setBack" aria-label="Назад">←</button><h3>Настройки</h3></div>`
+    : `<h3>Настройки</h3>`;
+  openSheet(`${head}
+    <div class="set-group"><h4>Уведомления</h4>
+      <label class="switch"><span>🔔 Уведомления о сообщениях</span><input type="checkbox" id="sNotif" ${store.get("notif") === "0" ? "" : "checked"}></label>
+      ${IOS ? "" : `<label class="switch"><span>📳 Вибрация</span><input type="checkbox" id="sVib" ${store.get("vib") === "0" ? "" : "checked"}></label>`}
+      <div id="iosHint"></div>
+      <button class="rowbtn" id="nTest">🔔 <span>Проверить уведомление</span></button>
+    </div>
+    <div class="set-group"><h4>Аккаунт</h4>
+      <button class="rowbtn" id="sProfile">👤 <span>Профиль и подарки</span></button>
+      <button class="rowbtn" id="sBlocked">🚫 <span>Заблокированные</span></button>
+    </div>
+    <div class="set-group"><h4>Оформление</h4>
+      <div class="switch"><span>🔠 Размер текста</span><span class="chips" style="margin:0">${[14, 16, 18, 20].map(s => `<button data-fs="${s}" class="${s === size ? "on" : ""}">${s}</button>`).join("")}</span></div>
+      ${moreSettingsHtml()}
+    </div>
+    <div class="set-group"><h4>Данные</h4>
+      <button class="rowbtn" id="sPromo">🎟 <span>Ввести промокод</span></button>
+      <button class="rowbtn" id="sCache">🧹 <span>Очистить кэш</span></button>
+    </div>
+    <div class="set-group"><h4>Технические</h4>
+      <label class="switch"><span>🔧 Диагностика звонка</span><input type="checkbox" id="sDiag" ${store.get("diag") === "1" ? "checked" : ""}></label>
+      <p class="note">Sandi ${window.SandiIOS ? "для iPhone и iPad" : native ? "для Android" : "· веб-версия"} · сервер ${esc(new URL(API).host)}</p>
+    </div>`);
+  if (page) {
+    $("#sheetWrap").classList.add("page-mode");
+    const back = $("#setBack"); if (back) back.onclick = closeSheet;
+  }
+  $("#sProfile") && ($("#sProfile").onclick = () => { closeSheet(); openProfile(); });
+  $("#sBlocked") && ($("#sBlocked").onclick = () => { showBlockedList(); });
+  $("#sCache") && ($("#sCache").onclick = () => clearAppCache());
   $("#sPromo").onclick = openPromo;
   $("#sDiag").onchange = (e) => store.set("diag", e.target.checked ? "1" : "0");
   // подсказка для iPhone: уведомления работают, только если Sandi добавлен на экран «Домой»
@@ -1401,6 +1431,98 @@ function applyFont() { document.documentElement.style.setProperty("--fs", (store
 const _vibrate = vibrate;
 vibrate = (ms) => { if (store.get("vib") !== "0") _vibrate(ms); };
 
+// ---------------- вкладки внизу (как в Telegram) ----------------
+function setTab(tab) {
+  const bar = $("#tabbar"); if (!bar) return;
+  bar.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  const calls = $("#callsPage"), side = $("#side"), chat = $("#chat");
+  const onCalls = tab === "calls";
+  calls?.classList.toggle("hidden", !onCalls);
+  side?.classList.toggle("hidden-tab", onCalls);
+  chat?.classList.toggle("hidden-tab", onCalls);
+  if (onCalls) loadCalls();
+  if (tab === "settings") { setTab("chats"); openSettings({ page: true }); }
+}
+$("#tabbar")?.querySelectorAll("button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$("#callsRefresh")?.addEventListener("click", loadCalls);
+
+function callDateText(iso) {
+  const d = parseDate(iso), now = new Date();
+  if (d.toDateString() === now.toDateString()) return hm(iso);
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "вчера";
+  return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+async function loadCalls() {
+  const box = $("#callsList"); if (!box) return;
+  box.innerHTML = `<p class="note" style="padding:18px">Загружаем звонки…</p>`;
+  let items = [];
+  try { items = await api("/calls"); }
+  catch (e) { box.innerHTML = `<p class="note" style="padding:18px">${esc(e.message || "Не удалось загрузить")}</p>`; return; }
+  if (!items.length) {
+    box.innerHTML = `<div class="calls-empty"><div class="perm-ico" style="font-size:30px">📞</div>
+      <p class="note">Пока нет звонков.<br>Позвоните из любого чата — история появится здесь.</p></div>`;
+    return;
+  }
+  box.innerHTML = items.map(c => {
+    const missed = c.status === "missed" || (c.incoming && (c.status === "canceled" || c.status === "declined"));
+    const dur = c.status === "answered" ? fmtSec(c.seconds) : (c.incoming ? "пропущен" : "отменён");
+    return `<button class="item call-item" data-user="${esc(c.username)}">
+      <span class="av">${avatarHtml(c.avatar, c.username, 46)}</span>
+      <span class="grow"><b>@${esc(c.username)}</b>
+        <small class="${missed ? "missed" : ""}">${c.incoming ? "⬇ Входящий" : "⬆ Исходящий"} · ${c.video ? "видео" : "аудио"}</small></span>
+      <span class="call-meta">${callDateText(c.startedAt)}<br><span class="${c.status === "answered" ? "ok" : "missed"}">${dur}</span></span>
+    </button>`;
+  }).join("");
+  fillImages(box);
+  box.querySelectorAll(".call-item").forEach(b => b.onclick = () => { setTab("chats"); openChat(b.dataset.user); });
+}
+
+// ---------------- блокировка и удаление переписки ----------------
+async function toggleBlock(username, on) {
+  try {
+    await post(`/users/${username}/block`, { on });
+    toast(on ? "Пользователь заблокирован" : "Пользователь разблокирован",
+      on ? "Он не сможет писать и звонить" : "");
+    reloadChatsSoon();
+  } catch (e) { errToast(e); }
+}
+async function deleteChatWith(username) {
+  if (!confirm(`Удалить переписку с @${username}? Она исчезнет только у вас — у собеседника останется.`)) return;
+  try {
+    await post(`/chats/${username}/delete`, {});
+    chats.delete(username); closeChat(); renderList(); toast("Переписка удалена");
+  } catch (e) { errToast(e); }
+}
+async function showBlockedList() {
+  openSheet(`<h3>Заблокированные</h3><div id="blockedList"><p class="note">Загружаем…</p></div>`);
+  try {
+    const list = await api("/blocked");
+    const box = $("#blockedList"); if (!box) return;
+    if (!list.length) { box.innerHTML = `<p class="note">Никто не заблокирован.</p>`; return; }
+    box.innerHTML = list.map(u => `<div class="rowbtn">${avatarHtml(u.avatar, u.username, 40)}
+      <span style="flex:1">@${esc(u.username)}</span>
+      <button class="ghost" data-unblock="${esc(u.username)}">Разблокировать</button></div>`).join("");
+    fillImages(box);
+    box.querySelectorAll("[data-unblock]").forEach(b => b.onclick = async () => {
+      await toggleBlock(b.dataset.unblock, false); showBlockedList();
+    });
+  } catch (e) { const box = $("#blockedList"); if (box) box.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
+}
+
+// ---------------- очистка кэша ----------------
+async function clearAppCache() {
+  const keep = new Set(["token", "look", "wall", "lang", "fs", "email", "notif", "vib", "sound", "pushAsked", "theme"]);
+  let before = 0, after = 0;
+  try { before = (await navigator.storage?.estimate?.())?.usage || 0; } catch {}
+  try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); } catch {}
+  try { for (const k of Object.keys(localStorage)) if (!keep.has(k)) localStorage.removeItem(k); } catch {}
+  try { sessionStorage.clear(); } catch {}
+  try { after = (await navigator.storage?.estimate?.())?.usage || 0; } catch {}
+  const mb = Math.max(0, (before - after) / 1048576);
+  toast("Кэш очищен", mb >= 0.1 ? `Освобождено ${mb.toFixed(1)} МБ` : "Готово, можно продолжать");
+  setTimeout(() => location.reload(), 900);
+}
 // ---------------- запуск ----------------
 applyFont();
 (async () => {

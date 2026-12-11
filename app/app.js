@@ -158,7 +158,50 @@ function vibrate(ms = 30) { try { native ? native.vibrate(ms) : navigator.vibrat
 // ---------------- вход ----------------
 const steps = ["loginForm", "emailForm", "codeForm", "nameForm", "passForm"];
 let pendingEmail = "", resendAt = 0, flowNeedsPassword = false;
-function showStep(id) { steps.forEach(s => $("#" + s).classList.toggle("hidden", s !== id)); say(""); }
+// шаги регистрации — для точек прогресса
+const AUTH_STEPS = ["emailForm", "codeForm", "nameForm", "passForm"];
+function showStep(id) {
+  steps.forEach(s => $("#" + s)?.classList.toggle("hidden", s !== id));
+  const el = $("#" + id);
+  if (el) { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+  const dots = $("#authDots");
+  if (dots) {
+    const i = AUTH_STEPS.indexOf(id);
+    dots.classList.toggle("hidden", i < 0);
+    dots.innerHTML = AUTH_STEPS.map((s, k) => `<i class="${k === i ? "on" : ""}"></i>`).join("");
+  }
+  say("");
+}
+// Экран-объяснение перед системным запросом доступа (как в хороших приложениях)
+function permState(kind) {
+  try { return navigator.permissions.query({ name: kind }).then(s => s.state).catch(() => "prompt"); }
+  catch { return Promise.resolve("prompt"); }
+}
+async function permSheet(kind) {
+  if (store.get("perm-" + kind)) return true;
+  const isMic = kind === "microphone";
+  const rows = isMic
+    ? [["Зачем", "Записывать голосовые, кружки и звонки."], ["Когда", "Только когда вы нажимаете «записать»."], ["Куда", "Запись уходит в чат через ваш сервер Sandi."]]
+    : [["Зачем", "Записывать кружки и видео‑звонки."], ["Когда", "Только при записи кружка или звонка с видео."], ["Куда", "Видео отправляется в чат через ваш сервер."]];
+  return new Promise((resolve) => {
+    openSheet(`<div class="perm">
+      <div class="perm-ico">${isMic ? "🎙" : "📷"}</div>
+      <h3>${isMic ? "Голосовые и звонки" : "Кружки и видео"}</h3>
+      <p class="note">На следующем шаге iPhone/Android спросит разрешение у системы.</p>
+      <div class="perm-list">${rows.map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join("")}</div>
+      <button class="primary" id="permYes">Разрешить</button>
+      <button class="rowbtn" id="permNo" style="justify-content:center;margin-top:6px">Не сейчас</button>
+    </div>`);
+    $("#permYes").onclick = () => { store.set("perm-" + kind, "1"); closeSheet(); resolve(true); };
+    $("#permNo").onclick = () => { closeSheet(); resolve(false); };
+  });
+}
+async function needPerm(kind) {
+  const st = await permState(kind);
+  if (st === "granted") return true;
+  if (st === "denied") { toast("Доступ запрещён", "Разрешите в настройках телефона", { err: true }); return false; }
+  return await permSheet(kind);
+}
 function say(text, ok) { const m = $("#authMsg"); m.textContent = text || ""; m.classList.toggle("ok", !!ok); }
 async function busy(form, fn) {
   const b = form.querySelector("button[type=submit]"); b.disabled = true;
@@ -692,6 +735,7 @@ async function sendFile(f) {
 let rec = null;
 async function startVoice() {
   if (!navigator.mediaDevices?.getUserMedia) return toast("Запись голоса недоступна на этом устройстве", "", { err: true });
+  if (!(await needPerm("microphone"))) return toast("Без микрофона голосовое не записать", "");
   // в приложении iPhone звук по умолчанию «только воспроизведение» — переключаем на режим с микрофоном
   try { native?.recordStart?.(); } catch {}
   let stream;

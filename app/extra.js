@@ -284,6 +284,7 @@ async function openCircle() {
 }
 async function circleCamera() {
   const c = circle; if (!c) return;
+  if (typeof needPerm === "function" && !(await needPerm("camera"))) return closeCircle();
   c.stream?.getTracks().forEach(t => t.stop());
   try { native?.recordStart?.(); } catch {}
   try {
@@ -533,9 +534,18 @@ function setupPush() {
   if (Notification.permission === "granted") return pushSubscribe().catch(() => {});
   if (Notification.permission === "denied" || store.get("pushAsked")) return;
   store.set("pushAsked", "1");
-  openSheet(`<div class="center"><div style="font-size:52px;margin:6px 0">🔔</div><h3>Уведомления о сообщениях</h3>
-    <p class="note">Чтобы новые сообщения приходили, даже когда Sandi закрыт.</p>
-    <button class="primary" id="pushYes">Включить</button><button class="rowbtn" id="pushNo" style="justify-content:center">Позже</button></div>`);
+  openSheet(`<div class="perm">
+    <div class="perm-ico">🔔</div>
+    <h3>Не пропускайте сообщения</h3>
+    <p class="note">Sandi предупредит, когда вам пишут или звонят.</p>
+    <div class="perm-list">
+      <div><b>Зачем</b><span>Узнавать о новых сообщениях и звонках.</span></div>
+      <div><b>Когда</b><span>Когда вам пишут, а Sandi свёрнут или закрыт.</span></div>
+      <div><b>Где</b><span>На экране блокировки и в центре уведомлений.</span></div>
+    </div>
+    <button class="primary" id="pushYes">Разрешить</button>
+    <button class="rowbtn" id="pushNo" style="justify-content:center;margin-top:6px">Не сейчас</button>
+  </div>`);
   $("#pushYes").onclick = () => { closeSheet(); enablePush(); };
   $("#pushNo").onclick = closeSheet;
 }

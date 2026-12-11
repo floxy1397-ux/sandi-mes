@@ -13,17 +13,19 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sandi">
 <meta name="format-detection" content="telephone=no">
-<link rel="stylesheet" href="app.css?v=12">
+<link rel="stylesheet" href="app.css?v=13">
 </head>
 <body>
 <div class="glow"><i></i><i></i></div>
 
 <!-- ===== Вход и регистрация ===== -->
 <section id="auth" class="view">
+  <div class="auth-orbs"><i></i><i></i></div>
   <div class="auth-card">
     <img class="logo" src="logo.png" alt="">
     <div class="brand">SAND<b>I</b></div>
     <div class="tag">мессенджер с ИИ-помощником</div>
+    <div class="auth-dots hidden" id="authDots"></div>
 
     <form id="loginForm" class="step">
       <h2>Вход</h2>
@@ -163,9 +165,9 @@
 <div id="toasts"></div>
 
 <script src="signalr.min.js"></script>
-<script src="app.js?v=12"></script>
-<script src="extra.js?v=12"></script>
-<script src="lang-en.js?v=12"></script>
-<script src="more.js?v=12"></script>
+<script src="app.js?v=13"></script>
+<script src="extra.js?v=13"></script>
+<script src="lang-en.js?v=13"></script>
+<script src="more.js?v=13"></script>
 </body>
 </html>

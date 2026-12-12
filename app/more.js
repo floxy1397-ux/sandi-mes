@@ -161,13 +161,13 @@ function applyWall() {
   const w = wallValue();
   const light = document.documentElement.classList.contains("light");
   if (!w) { r.removeProperty("--wall"); r.removeProperty("--wall-shade"); return; }
-  // Любые обои подкрашиваем под тему: тёмная — затемняем, светлая — высветляем,
-  // чтобы текст, шапка и сообщения читались на любом фоне (включая светлые фото в тёмной теме).
-  const scrim = light
-    ? "linear-gradient(rgba(255,255,255,.66),rgba(255,255,255,.66))"
-    : "linear-gradient(rgba(11,15,32,.58),rgba(11,15,32,.58))";
-  r.setProperty("--wall", w.kind === "preset" ? w.value : `url("${w.value}")`);
-  r.setProperty("--wall-shade", scrim);
+  // Для готовых градиентов затемнение мягче (они подобраны под тему),
+  // для своих фото — сильнее, чтобы текст читался на любом снимке.
+  const preset = w.kind === "preset";
+  const alpha = light ? (preset ? .16 : .66) : (preset ? .2 : .58);
+  const shade = light ? `rgba(255,255,255,${alpha})` : `rgba(11,15,32,${alpha})`;
+  r.setProperty("--wall", preset ? w.value : `url("${w.value}")`);
+  r.setProperty("--wall-shade", `linear-gradient(${shade},${shade})`);
 }
 function setWall(w) { store.set("wall", w ? JSON.stringify(w) : null); applyWall(); }
 // своё фото: уменьшаем и сохраняем в браузере (на каждом устройстве свои обои)

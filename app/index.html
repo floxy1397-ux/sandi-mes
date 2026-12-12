@@ -13,10 +13,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sandi">
 <meta name="format-detection" content="telephone=no">
-<link rel="stylesheet" href="app.css?v=17">
+<link rel="stylesheet" href="app.css?v=20">
 </head>
 <body>
 <div class="glow"><i></i><i></i></div>
+  <div class="wall" id="wall"></div>
 
 <!-- ===== Вход и регистрация ===== -->
 <section id="auth" class="view">
@@ -109,12 +110,12 @@
     <div class="msgs hidden" id="msgs"><div id="msgsInner"></div></div>
     <div class="stickers hidden" id="stickers"></div>
     <footer class="composer hidden" id="composer">
-      <button class="icon" id="stickerBtn" aria-label="Стикеры">☺</button>
-      <button class="icon" id="fileBtn" aria-label="Фото, видео или файл">📎</button>
-      <textarea id="input" rows="1" placeholder="Сообщение…"></textarea>
-      <button class="icon" id="dictateBtn" aria-label="Набор голосом">🗣</button>
-      <button class="icon" id="circleBtn" aria-label="Кружок">⭕</button>
-      <button class="round" id="sendBtn" aria-label="Отправить">🎤</button>
+      <button class="icon cbtn" id="fileBtn" aria-label="Фото, видео или файл">📎</button>
+      <div class="cpill"><textarea id="input" rows="1" placeholder="Сообщение"></textarea></div>
+      <button class="icon hidden" id="stickerBtn" aria-label="Стикеры">☺</button>
+      <button class="icon hidden" id="dictateBtn" aria-label="Набор голосом">🗣</button>
+      <button class="icon hidden" id="circleBtn" aria-label="Кружок">⭕</button>
+      <button class="round cbtn-send" id="sendBtn" aria-label="Отправить">🎤</button>
     </footer>
     <input type="file" id="fileInput" multiple hidden>
     <footer class="recbar hidden" id="recbar">
@@ -178,9 +179,9 @@
 <div id="toasts"></div>
 
 <script src="signalr.min.js"></script>
-<script src="app.js?v=17"></script>
-<script src="extra.js?v=17"></script>
-<script src="lang-en.js?v=17"></script>
-<script src="more.js?v=17"></script>
+<script src="app.js?v=20"></script>
+<script src="extra.js?v=20"></script>
+<script src="lang-en.js?v=20"></script>
+<script src="more.js?v=20"></script>
 </body>
 </html>

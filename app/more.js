@@ -161,15 +161,13 @@ function applyWall() {
   const w = wallValue();
   const light = document.documentElement.classList.contains("light");
   if (!w) { r.removeProperty("--wall"); r.removeProperty("--wall-shade"); return; }
-  if (w.kind === "preset") {
-    r.setProperty("--wall", w.value);
-    r.removeProperty("--wall-shade");
-  } else {
-    r.setProperty("--wall", `url("${w.value}")`);
-    r.setProperty("--wall-shade", light
-      ? "linear-gradient(rgba(255,255,255,.62),rgba(255,255,255,.62))"
-      : "linear-gradient(rgba(10,13,27,.55),rgba(10,13,27,.55))");
-  }
+  // Любые обои подкрашиваем под тему: тёмная — затемняем, светлая — высветляем,
+  // чтобы текст, шапка и сообщения читались на любом фоне (включая светлые фото в тёмной теме).
+  const scrim = light
+    ? "linear-gradient(rgba(255,255,255,.66),rgba(255,255,255,.66))"
+    : "linear-gradient(rgba(11,15,32,.58),rgba(11,15,32,.58))";
+  r.setProperty("--wall", w.kind === "preset" ? w.value : `url("${w.value}")`);
+  r.setProperty("--wall-shade", scrim);
 }
 function setWall(w) { store.set("wall", w ? JSON.stringify(w) : null); applyWall(); }
 // своё фото: уменьшаем и сохраняем в браузере (на каждом устройстве свои обои)

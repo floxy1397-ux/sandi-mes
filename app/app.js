@@ -683,12 +683,15 @@ function reactionPicker(m, e) {
 
 // ---------------- отправка ----------------
 const input = $("#input");
-function updateSendIcon() {
-  const has = !!input.value.trim();
-  $("#sendBtn").textContent = has ? "➤" : "🎤";
-  $("#circleBtn").classList.toggle("hidden", has);
-}
-input.oninput = () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; updateSendIcon(); };
+  function updateSendIcon() {
+    const has = !!input.value.trim();
+    $("#sendBtn").textContent = has ? "➤" : "🎤";
+    $("#sendBtn").classList.toggle("send-ready", has);
+    // кружок и голосовой ввод не занимают место в строке — они в меню чата (⋮)
+    $("#circleBtn").classList.add("hidden");
+    $("#dictateBtn").classList.add("hidden");
+  }
+  input.oninput = () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; updateSendIcon(); };
 input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && innerWidth >= 760) { e.preventDefault(); sendText(); } };
 $("#sendBtn").onclick = () => input.value.trim() ? sendText() : startVoice();
 async function send(text, kind) {
@@ -1003,6 +1006,8 @@ $("#chatMenuBtn").onclick = (e) => {
   if (c.type === "group") items.push(["🚪 Выйти из группы", async () => { if (confirm("Выйти из группы «" + c.title + "»?")) try { await post(`/groups/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
   if (c.type === "channel" && c.role && c.role !== "owner") items.push(["🚪 Отписаться", async () => { if (confirm("Отписаться от канала?")) try { await post(`/channels/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
   if (c.type === "user" && !c.saved) { items.push(["📞 Аудиозвонок", () => startCall(false)]); items.push(["📹 Видеозвонок", () => startCall(true)]); items.push(["🎁 Подарить", () => openGifts(c.username)]); }
+      items.push(["⭕ Записать кружок", () => $("#circleBtn").click()]);
+      items.push(["🗣 Набор голосом", () => $("#dictateBtn").click()]);
       items.push([c.blocked ? "✅ Разблокировать" : "🚫 Заблокировать", () => toggleBlock(c.username, !c.blocked)]);
       items.push(["🗑 Удалить переписку", () => deleteChatWith(c.username)]);
   showMenu(items, r.right, r.bottom);
@@ -1527,6 +1532,86 @@ async function clearAppCache() {
 (function moveFab() {
   const fab = $("#fab"), head = document.querySelector("#side .side-head");
   if (fab && head) head.insertBefore(fab, $("#menuBtn"));
+})();
+// ---------------- свайп влево: закрыть чат или страницу (как в Telegram) ----------------
+function addSwipeBack(el, onBack, min = 80) {
+  if (!el || el.dataset.swipeBack) return;
+  el.dataset.swipeBack = "1";
+  let sx = 0, sy = 0, dx = 0, active = false, decided = false;
+  el.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; active = true; decided = false;
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (!active) return;
+    const tx = e.touches[0].clientX, ty = e.touches[0].clientY;
+    const ddx = tx - sx, ddy = ty - sy;
+    if (!decided) {
+      if (Math.abs(ddx) < 14 && Math.abs(ddy) < 14) return;
+      decided = true;
+      if (Math.abs(ddy) >= Math.abs(ddx)) { active = false; return; } // это вертикальный скролл
+      el.classList.add("swiping");
+      el.style.transition = "none";
+    }
+    dx = Math.max(-innerWidth * 0.9, Math.min(0, ddx));
+    el.style.transform = `translateX(${dx * 0.92}px)`;
+    el.style.opacity = String(Math.max(0.5, 1 + dx / 520));
+  }, { passive: true });
+  const finish = () => {
+    if (!active) return;
+    active = false;
+    el.classList.remove("swiping");
+    el.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1),opacity .3s";
+    if (dx < -min) {
+      el.style.transform = "translateX(-110%)";
+      el.style.opacity = "0";
+      setTimeout(() => { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; onBack(); }, 250);
+    } else {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
+    dx = 0;
+  };
+  el.addEventListener("touchend", finish);
+  el.addEventListener("touchcancel", finish);
+}
+addSwipeBack($("#chat"), () => { if (current) { if (history.state?.chat) history.back(); else closeChat(); } }, 80);
+addSwipeBack($("#callsPage"), () => setTab("chats"), 70);
+
+// свайп влево по полноэкранным настройкам — закрыть
+(function settingsSwipeLeft() {
+  const wrap = $("#sheetWrap"), sheet = $("#sheet");
+  if (!wrap || !sheet) return;
+  let sx = 0, sy = 0, dx = 0, active = false, decided = false;
+  wrap.addEventListener("touchstart", (e) => {
+    if (!wrap.classList.contains("page-mode") || e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; active = true; decided = false;
+  }, { passive: true });
+  wrap.addEventListener("touchmove", (e) => {
+    if (!active) return;
+    const tx = e.touches[0].clientX, ty = e.touches[0].clientY;
+    const ddx = tx - sx, ddy = ty - sy;
+    if (!decided) {
+      if (Math.abs(ddx) < 14 && Math.abs(ddy) < 14) return;
+      decided = true;
+      if (Math.abs(ddy) >= Math.abs(ddx)) { active = false; return; }
+      sheet.style.transition = "none";
+    }
+    dx = Math.max(-innerWidth * 0.9, Math.min(0, ddx));
+    sheet.style.transform = `translateX(${dx * 0.92}px)`;
+  }, { passive: true });
+  const finish = () => {
+    if (!active) return;
+    active = false;
+    sheet.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1)";
+    if (dx < -80) {
+      sheet.style.transform = "translateX(-110%)";
+      setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; closeSheet(); }, 240);
+    } else { sheet.style.transform = ""; setTimeout(() => { sheet.style.transition = ""; }, 320); }
+    dx = 0;
+  };
+  wrap.addEventListener("touchend", finish);
+  wrap.addEventListener("touchcancel", finish);
 })();
 // ---------------- запуск ----------------
 applyFont();

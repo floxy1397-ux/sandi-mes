@@ -272,6 +272,7 @@ async function startMain() {
   $("#meBtn").innerHTML = avatarHtml(me.avatar, me.username, 40); fillImages($("#meBtn"));
   api("/badges").then(b => { badges = b || badges; renderList(); }).catch(() => {});
   await loadChats();
+    loadStories(); // панель историй появляется сразу после входа
   connectHub();
   native?.setSession?.(token, API); // приложение Android ждёт новые сообщения в фоне с этим входом
   // открыть чат, если Sandi запустили нажатием на уведомление
@@ -1186,10 +1187,12 @@ const storyAgo = (iso) => {
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   return m < 1 ? "только что" : m < 60 ? m + " мин назад" : Math.floor(m / 60) + " ч назад";
 };
-async function loadStories() {
-  try { storyFeed = await api("/stories") || []; } catch { return; }
-  renderStories();
-}
+  async function loadStories() {
+    // сначала рисуем кружок «История +», чтобы кнопка была видна сразу, не дожидаясь сервера
+    try { renderStories(); } catch {}
+    try { storyFeed = await api("/stories") || []; } catch { return; }
+    renderStories();
+  }
 function renderStories() {
   const bar = $("#stories"); if (!bar || !me) return;
   const mine = storyFeed.filter(s => s.username === me.username);

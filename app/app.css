@@ -534,7 +534,7 @@ html.light .perm-list b{color:var(--blue)}
   .menu{animation-duration:.36s}
 }
 /* входящие сообщения на обоях — чуть плотнее, чтобы текст читался */
-html:not(.light) .b:not(.me){background:rgba(255,255,255,.14)}
+html:not(.light) .b:not(.me){background:#1B2140;border-color:rgba(255,255,255,.18);color:#F2F5FF}
 html:not(.light) .b:not(.me) .meta{color:rgba(255,255,255,.6)}
 /* ==================================================================
    Нижняя панель как в Telegram, страницы, группы настроек
@@ -640,3 +640,28 @@ html.light .rowbtn:active{background:rgba(20,30,70,.06)}
 /* кнопка создания наверху: светлая тема */
 html.light .fab{background:rgba(255,255,255,.8);border-color:rgba(20,30,70,.12);box-shadow:0 8px 20px -12px rgba(20,30,70,.4)}
 .fab:active{transform:scale(.9)}
+/* ==================================================================
+   Читаемость на ЛЮБЫХ обоях: пузыри и панели непрозрачные, обои подкрашены
+   ================================================================== */
+/* входящие сообщения — плотный фон темы */
+.b:not(.me){background:#1B2140;border-color:rgba(255,255,255,.18);color:#F2F5FF}
+html.light .b:not(.me){background:#fff;border-color:rgba(20,30,70,.16);color:#141A33}
+.b:not(.me) .meta,.b:not(.me) .from{color:rgba(255,255,255,.62)}
+html.light .b:not(.me) .meta,html.light .b:not(.me) .from{color:#5A6386}
+/* мои сообщения — градиент непрозрачный, текст всегда белый */
+.b.me{color:#fff}
+/* посты канала — полностью плотный фон */
+.b.post{background:#141A33 !important}
+html.light .b.post{background:#ffffff !important;color:#141A33}
+/* шапка, закреп, поле ввода, стикеры — плотная подложка своей темы */
+.chat-head,.pinned,.composer,.recbar,.subbar,.stickers{background:rgba(13,17,35,.88) !important}
+html.light .chat-head,html.light .pinned,html.light .composer,html.light .recbar,html.light .subbar,html.light .stickers{background:rgba(255,255,255,.92) !important}
+/* разделитель дат */
+.day{background:rgba(13,17,35,.75);color:#D5DCF5}
+html.light .day{background:rgba(20,30,70,.08);color:#5A6386}
+/* цитата/пересылка и служебные подписи внутри чужих пузырей */
+.b:not(.me) a{color:#8FA8FF}
+html.light .b:not(.me) a{color:#1d4ed8}
+/* поле ввода: в обеих темах читаемый текст */
+.composer textarea,.recbar,.subbar{color:var(--text)}
+html.light .composer textarea{background:#fff}

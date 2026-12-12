@@ -1,6 +1,6 @@
 // Sandi: сохраняет оболочку приложения на телефоне, чтобы оно открывалось даже без интернета.
 // Всегда сначала берём свежую версию из сети, а сохранённую — только если сети нет.
-const CACHE = "sandi-shell-v20";
+const CACHE = "sandi-shell-v21";
 const SHELL = ["./", "index.html", "app.css", "app.js", "extra.js", "signalr.min.js", "logo.png", "manifest.webmanifest", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {

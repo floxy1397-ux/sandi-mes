@@ -384,7 +384,7 @@ $("#notifBtn").onclick = () => {
 $("#storiesBtn").onclick = () => {
   const people = [...chats.values()].filter(c => c.type === "user" && !c.saved)
     .sort((a, b) => (b.online - a.online) || ((parseDate(b.lastSeen || b.lastAt) || 0) - (parseDate(a.lastSeen || a.lastAt) || 0)));
-  openSheet(`<h3>Истории контактов</h3><p class="note">Кто из контактов и когда был в сети</p>${people.length ? people.map(c => `<button class="rowbtn" data-k="${esc(c.key)}">${avatarHtml(c.avatar, c.title, 44, c.online)}<span style="flex:1"><b>@${esc(c.username)}</b><br><span class="note">${esc(lastSeenText(c.online, c.lastSeen))}${c.lastAt ? " · последнее сообщение " + timeOf(c.lastAt) : ""}</span></span></button>`).join("")
+  openSheet(`<h3>Кто сейчас онлайн</h3><p class="note">Кто из контактов и когда был в сети</p>${people.length ? people.map(c => `<button class="rowbtn" data-k="${esc(c.key)}">${avatarHtml(c.avatar, c.title, 44, c.online)}<span style="flex:1"><b>@${esc(c.username)}</b><br><span class="note">${esc(lastSeenText(c.online, c.lastSeen))}${c.lastAt ? " · последнее сообщение " + timeOf(c.lastAt) : ""}</span></span></button>`).join("")
     : `<p class="note">Здесь появятся ваши контакты, когда вы начнёте с кем-нибудь переписку.</p>`}`);
   fillImages($("#sheet"));
   $("#sheet").querySelectorAll("[data-k]").forEach(b => b.onclick = () => { closeSheet(); openChat(b.dataset.k); });

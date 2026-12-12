@@ -1533,7 +1533,7 @@ async function clearAppCache() {
   const fab = $("#fab"), head = document.querySelector("#side .side-head");
   if (fab && head) head.insertBefore(fab, $("#menuBtn"));
 })();
-// ---------------- свайп влево: закрыть чат или страницу (как в Telegram) ----------------
+// ---------------- свайп вправо: закрыть чат или страницу (как в Telegram) ----------------
 function addSwipeBack(el, onBack, min = 80) {
   if (!el || el.dataset.swipeBack) return;
   el.dataset.swipeBack = "1";
@@ -1549,21 +1549,21 @@ function addSwipeBack(el, onBack, min = 80) {
     if (!decided) {
       if (Math.abs(ddx) < 14 && Math.abs(ddy) < 14) return;
       decided = true;
-      if (Math.abs(ddy) >= Math.abs(ddx)) { active = false; return; } // это вертикальный скролл
+      if (Math.abs(ddy) >= Math.abs(ddx)) { active = false; return; } // вертикальный скролл
       el.classList.add("swiping");
       el.style.transition = "none";
     }
-    dx = Math.max(-innerWidth * 0.9, Math.min(0, ddx));
+    dx = Math.min(innerWidth * 0.9, Math.max(0, ddx));
     el.style.transform = `translateX(${dx * 0.92}px)`;
-    el.style.opacity = String(Math.max(0.5, 1 + dx / 520));
+    el.style.opacity = String(Math.max(0.5, 1 - dx / 520));
   }, { passive: true });
   const finish = () => {
     if (!active) return;
     active = false;
     el.classList.remove("swiping");
     el.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1),opacity .3s";
-    if (dx < -min) {
-      el.style.transform = "translateX(-110%)";
+    if (dx > min) {
+      el.style.transform = "translateX(110%)";
       el.style.opacity = "0";
       setTimeout(() => { el.style.transition = ""; el.style.transform = ""; el.style.opacity = ""; onBack(); }, 250);
     } else {
@@ -1577,8 +1577,7 @@ function addSwipeBack(el, onBack, min = 80) {
 }
 addSwipeBack($("#chat"), () => { if (current) { if (history.state?.chat) history.back(); else closeChat(); } }, 80);
 addSwipeBack($("#callsPage"), () => setTab("chats"), 70);
-
-// свайп влево по полноэкранным настройкам — закрыть
+// свайп вправо по полноэкранным настройкам — закрыть
 (function settingsSwipeLeft() {
   const wrap = $("#sheetWrap"), sheet = $("#sheet");
   if (!wrap || !sheet) return;
@@ -1597,21 +1596,46 @@ addSwipeBack($("#callsPage"), () => setTab("chats"), 70);
       if (Math.abs(ddy) >= Math.abs(ddx)) { active = false; return; }
       sheet.style.transition = "none";
     }
-    dx = Math.max(-innerWidth * 0.9, Math.min(0, ddx));
+    dx = Math.min(innerWidth * 0.9, Math.max(0, ddx));
     sheet.style.transform = `translateX(${dx * 0.92}px)`;
   }, { passive: true });
   const finish = () => {
     if (!active) return;
     active = false;
     sheet.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1)";
-    if (dx < -80) {
-      sheet.style.transform = "translateX(-110%)";
+    if (dx > 80) {
+      sheet.style.transform = "translateX(110%)";
       setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; closeSheet(); }, 240);
     } else { sheet.style.transform = ""; setTimeout(() => { sheet.style.transition = ""; }, 320); }
     dx = 0;
   };
   wrap.addEventListener("touchend", finish);
   wrap.addEventListener("touchcancel", finish);
+})();
+// ---------------- клавиатура: не даём экрану уезжать ----------------
+(function keyboardFix() {
+  const vv = window.visualViewport;
+  const root = document.documentElement;
+  let raf = 0;
+  function apply() {
+    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    // на iPhone панель ввода сама поднимается — компенсируем ровно на высоту клавиатуры
+    root.style.setProperty("--kb", kb > 60 ? kb + "px" : "0px");
+    root.classList.toggle("kb-open", kb > 60);
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+  }
+  const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(apply); };
+  if (vv) { vv.addEventListener("resize", schedule); vv.addEventListener("scroll", schedule); }
+  window.addEventListener("orientationchange", () => setTimeout(apply, 250));
+  // фокус на поле ввода: возвращаем страницу на место (iOS любит прокрутить её вверх)
+  document.addEventListener("focusin", (e) => {
+    if (e.target && (e.target.id === "input" || e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT")) {
+      setTimeout(() => window.scrollTo(0, 0), 60);
+      setTimeout(schedule, 120);
+    }
+  });
+  document.addEventListener("focusout", () => setTimeout(schedule, 180));
+  apply();
 })();
 // ---------------- запуск ----------------
 applyFont();

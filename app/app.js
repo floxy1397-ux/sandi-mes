@@ -1250,12 +1250,14 @@ async function loadStoryMedia(el, s) {
   el.innerHTML = s.kind === "photo" ? `<img src="${url}" alt="">` : `<video src="${url}" autoplay playsinline controls></video>`;
 }
 function addStory() {
-  openSheet(`<h3>Новая история</h3>
+    openSheet(`<div class="sheet-head"><button class="icon" id="stBack" aria-label="Назад">←</button><h3>Новая история</h3></div>
     <label>Текст<textarea class="field" id="stText" rows="3" maxlength="400" placeholder="Что у вас нового?"></textarea></label>
     <button class="gho" id="stPhotoBtn" style="width:100%">📷 Прикрепить фото или видео</button>
     <input type="file" id="stFile" accept="image/*,video/*" hidden>
     <div class="msg" id="stMsg"></div>
     <button class="primary" id="stOk">Опубликовать на 24 часа</button>`);
+    $("#sheetWrap").classList.add("page-mode"); // редактор на весь экран
+    $("#stBack").onclick = closeSheet;
   let mediaId = null, kind = "text";
   $("#stPhotoBtn").onclick = () => $("#stFile").click();
   $("#stFile").onchange = async (e) => {
@@ -1663,26 +1665,34 @@ addSwipeBack($("#callsPage"), () => setTab("chats"), 70);
 (function keyboardFix() {
   const vv = window.visualViewport;
   const root = document.documentElement;
-  let raf = 0;
+  let lastKb = -1, raf = 0, lastScrollFix = 0;
   function apply() {
-    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
-    // на iPhone панель ввода сама поднимается — компенсируем ровно на высоту клавиатуры
-    root.style.setProperty("--kb", kb > 60 ? kb + "px" : "0px");
-    root.classList.toggle("kb-open", kb > 60);
-    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    raf = 0;
+    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height)) : 0;
+    const real = kb > 60 ? kb : 0;
+    if (Math.abs(real - lastKb) < 6) return; // мелочь не трогаем — иначе экран дёргается
+    lastKb = real;
+    root.style.setProperty("--kb", real ? real + "px" : "0px");
+    root.classList.toggle("kb-open", !!real);
   }
-  const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(apply); };
-  if (vv) { vv.addEventListener("resize", schedule); vv.addEventListener("scroll", schedule); }
-  window.addEventListener("orientationchange", () => setTimeout(apply, 250));
-  // фокус на поле ввода: возвращаем страницу на место (iOS любит прокрутить её вверх)
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(apply); };
+  if (vv) vv.addEventListener("resize", schedule);
+  // прокрутку страницы поправляем редко и только пока в фокусе поле ввода
+  if (vv) vv.addEventListener("scroll", () => {
+    const now = Date.now();
+    if (now - lastScrollFix < 140) return;
+    lastScrollFix = now;
+    const el = document.activeElement;
+    if (window.scrollY !== 0 && el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) window.scrollTo(0, 0);
+  }, { passive: true });
   document.addEventListener("focusin", (e) => {
-    if (e.target && (e.target.id === "input" || e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT")) {
-      setTimeout(() => window.scrollTo(0, 0), 60);
-      setTimeout(schedule, 120);
+    if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) {
+      setTimeout(() => { if (window.scrollY !== 0) window.scrollTo(0, 0); schedule(); }, 90);
     }
   });
-  document.addEventListener("focusout", () => setTimeout(schedule, 180));
-  apply();
+  document.addEventListener("focusout", () => setTimeout(schedule, 220));
+  window.addEventListener("orientationchange", () => setTimeout(apply, 300));
+  schedule();
 })();
 // ---------------- запуск ----------------
 applyFont();

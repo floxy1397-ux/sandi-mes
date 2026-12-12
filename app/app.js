@@ -1598,19 +1598,65 @@ addSwipeBack($("#callsPage"), () => setTab("chats"), 70);
     }
     dx = Math.min(innerWidth * 0.9, Math.max(0, ddx));
     sheet.style.transform = `translateX(${dx * 0.92}px)`;
+      sheet.style.opacity = String(Math.max(0.5, 1 - dx / 520));
   }, { passive: true });
   const finish = () => {
     if (!active) return;
     active = false;
-    sheet.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1)";
+      sheet.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1),opacity .3s";
+      if (dx > 80) {
+        sheet.style.transform = "translateX(110%)";
+        sheet.style.opacity = "0";
+        setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; sheet.style.opacity = ""; closeSheet(); }, 240);
+      } else {
+        sheet.style.transform = "";
+        sheet.style.opacity = "";
+        setTimeout(() => { sheet.style.transition = ""; }, 320);
+      }
+      dx = 0;
+    };
+    wrap.addEventListener("touchend", finish);
+    wrap.addEventListener("touchcancel", finish);
+  })();
+// истории: свайп вправо закрывает с той же анимацией
+(function storiesSwipeRight() {
+  let sx = 0, sy = 0, dx = 0, active = false, decided = false, sv = null;
+  document.addEventListener("touchstart", (e) => {
+    sv = e.target.closest(".story-view");
+    if (!sv || e.touches.length !== 1) { sv = null; return; }
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; active = true; decided = false;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!active || !sv) return;
+    const tx = e.touches[0].clientX, ty = e.touches[0].clientY;
+    const ddx = tx - sx, ddy = ty - sy;
+    if (!decided) {
+      if (Math.abs(ddx) < 14 && Math.abs(ddy) < 14) return;
+      decided = true;
+      if (Math.abs(ddy) >= Math.abs(ddx)) { active = false; return; } // вертикально — как раньше
+      sv.style.transition = "none";
+    }
+    dx = Math.min(innerWidth * 0.9, Math.max(0, ddx));
+    sv.style.transform = `translateX(${dx * 0.92}px)`;
+    sv.style.opacity = String(Math.max(0.4, 1 - dx / 520));
+  }, { passive: true });
+  const finish = () => {
+    if (!active || !sv) { active = false; sv = null; return; }
+    active = false;
+    const el = sv; sv = null;
+    el.style.transition = "transform .32s cubic-bezier(.2,1.2,.3,1),opacity .3s";
     if (dx > 80) {
-      sheet.style.transform = "translateX(110%)";
-      setTimeout(() => { sheet.style.transition = ""; sheet.style.transform = ""; closeSheet(); }, 240);
-    } else { sheet.style.transform = ""; setTimeout(() => { sheet.style.transition = ""; }, 320); }
+      el.style.transform = "translateX(110%)";
+      el.style.opacity = "0";
+      setTimeout(() => { el.querySelector(".sv-close")?.click(); }, 230);
+    } else {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
     dx = 0;
   };
-  wrap.addEventListener("touchend", finish);
-  wrap.addEventListener("touchcancel", finish);
+  document.addEventListener("touchend", finish);
+  document.addEventListener("touchcancel", finish);
 })();
 // ---------------- клавиатура: не даём экрану уезжать ----------------
 (function keyboardFix() {

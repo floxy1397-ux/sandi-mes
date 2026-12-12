@@ -750,3 +750,23 @@ body.in-chat .composer{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px)
 html.kb-open body.in-chat .composer{padding-bottom:8px}
 /* пока клавиатура открыта — нижняя панель не нужна */
 html.kb-open .tabbar{opacity:0;pointer-events:none;transform:translateY(30px);transition:opacity .2s,transform .2s}
+/* ==================================================================
+   Поля без «зума» на iPhone и полноэкранные редакторы без мигания
+   ================================================================== */
+@media (max-width:759px){
+  /* iOS зумит страницу, если шрифт в поле меньше 16px — это и было «приближение строки» */
+  input,textarea,.field{font-size:16px !important}
+  #codeInput.code{font-size:24px !important;letter-spacing:10px}
+}
+/* полноэкранные страницы (история, настройки): плотный фон — под ними ничего не мигает */
+.sheet-wrap.page-mode{background:#0B0F20 !important}
+html.light .sheet-wrap.page-mode{background:#EEF1FA !important}
+.sheet-wrap.page-mode .sheet{background:transparent !important}
+/* пока клавиатура открыта — убираем тяжёлые blur-эффекты: меньше лагов и миганий */
+html.kb-open .chat-head .icon,html.kb-open .chat-head .who,
+html.kb-open .composer textarea,html.kb-open .composer .icon.cbtn,
+html.kb-open .composer .round.cbtn-send,html.kb-open .tabbar,
+html.kb-open .sheet{backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
+/* редактор истории — аккуратные отступы на весь экран */
+.sheet-wrap.page-mode .sheet{padding-left:16px;padding-right:16px}
+.sheet-wrap.page-mode .sheet textarea{max-height:160px;resize:none}

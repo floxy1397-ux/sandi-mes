@@ -922,6 +922,7 @@ $("#sheetWrap").onclick = (e) => { if (e.target.id === "sheetWrap") closeSheet()
   wrap.addEventListener("touchstart", (e) => {
     if (!e.target.closest("#sheet")) return;
     if (sheet.scrollTop > 4) return; // сначала листаем содержимое вверх
+      if (wrap.classList.contains("page-mode")) return; // полноэкранную страницу вниз не тянем
     startY = e.touches[0].clientY; dy = 0; active = true;
     sheet.classList.add("dragging");
   }, { passive: true });
@@ -993,7 +994,7 @@ function showMenu(items, x, y) {
   setTimeout(() => document.addEventListener("click", function off(ev) { if (!m.contains(ev.target)) { m.classList.add("hidden"); document.removeEventListener("click", off); } }), 0);
 }
 $("#menuBtn").onclick = (e) => { e.stopPropagation(); const r = e.target.getBoundingClientRect(); showMenu([
-  ["👤 Профиль", openProfile], ["🤖 Мои боты", openBots], ["👥 Новая группа", newGroup], ["📢 Новый канал", newChannel], ["⚙ Настройки", openSettings],
+  ["👤 Профиль", openProfile], ["🤖 Мои боты", openBots], ["👥 Новая группа", newGroup], ["📢 Новый канал", newChannel], ["⚙ Настройки", () => openSettings({ page: true })],
 ], r.right, r.bottom); };
 $("#fab").onclick = (e) => { e.stopPropagation(); const r = e.target.getBoundingClientRect(); showMenu([
   ["🔍 Найти человека", () => $("#search").focus()], ["👥 Новая группа", newGroup], ["📢 Новый канал", newChannel], ["🔖 Избранное", () => openChat(me.username)],
@@ -1369,7 +1370,7 @@ function openPromo() {
 }
 
 function openSettings(opts) {
-  const page = !!(opts && opts.page);
+  const page = !(opts && opts.page === false); // по умолчанию — на весь экран, как в Telegram
   const size = +(store.get("fs") || 16);
   const head = page
     ? `<div class="sheet-head"><button class="icon" id="setBack" aria-label="Назад">←</button><h3>Настройки</h3></div>`

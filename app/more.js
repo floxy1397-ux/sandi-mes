@@ -4,7 +4,7 @@
 
 // ======================= ОФОРМЛЕНИЕ =======================
 const LOOK_DEFAULT = { theme: "dark", c1: "#3F48CC", c2: "#22B14C", glass: 1, anim: true };
-const LOGO_COLORS = ["#3F48CC", "#2563EB", "#0EA5E9", "#7C3AED", "#DB2777", "#EF4444", "#F97316", "#22B14C", "#10B981", "#84CC16", "#FACC15", "#64748B"];
+const LOGO_COLORS = ["#3F48CC", "#2563EB", "#1D4ED8", "#0EA5E9", "#06B6D4", "#14B8A6", "#22B14C", "#10B981", "#16A34A", "#84CC16", "#65A30D", "#A3E635", "#FACC15", "#F59E0B", "#F97316", "#FB923C", "#EF4444", "#DC2626", "#F43F5E", "#DB2777", "#EC4899", "#F472B6", "#A855F7", "#9333EA", "#7C3AED", "#6366F1", "#4F46E5", "#818CF8", "#64748B", "#475569", "#0F766E", "#0D9488", "#B45309", "#7E22CE", "#BE123C", "#1E40AF"];
 function look() {
   let l = {}; try { l = JSON.parse(store.get("look") || "{}"); } catch {}
   return { ...LOOK_DEFAULT, ...l };

@@ -739,3 +739,14 @@ body.in-chat #main{bottom:0 !important}
 #chat.swiping{transition:none}
 .page.swiping{transition:none}
 .sheet-wrap.page-mode .sheet{transition:transform .34s var(--spring)}
+/* ==================================================================
+   Клавиатура: экран не уезжает, чат аккуратно сжимается над клавиатурой
+   ================================================================== */
+:root{--kb:0px}
+html.kb-open #main{bottom:var(--kb) !important;transition:none}
+html.kb-open body.in-chat #main{bottom:var(--kb) !important}
+/* в чате поле ввода всегда прижато к низу видимой части */
+body.in-chat .composer{padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+html.kb-open body.in-chat .composer{padding-bottom:8px}
+/* пока клавиатура открыта — нижняя панель не нужна */
+html.kb-open .tabbar{opacity:0;pointer-events:none;transform:translateY(30px);transition:opacity .2s,transform .2s}

@@ -665,3 +665,77 @@ html.light .b:not(.me) a{color:#1d4ed8}
 /* поле ввода: в обеих темах читаемый текст */
 .composer textarea,.recbar,.subbar{color:var(--text)}
 html.light .composer textarea{background:#fff}
+/* ==================================================================
+   Как в Telegram: обои на весь экран, плавающая шапка и поле ввода
+   ================================================================== */
+/* слой обоев под всем интерфейсом */
+.wall{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:var(--wall-shade,none),var(--wall,none);
+  background-size:cover;background-position:center;background-repeat:no-repeat}
+#msgs{background-image:none !important;background-color:transparent !important}
+html.light #msgs{background-color:transparent !important}
+
+/* шапка чата — плавающие стеклянные «пилюли» */
+.chat-head{background:transparent !important;border-bottom:0 !important;backdrop-filter:none !important;
+  padding-top:calc(10px + var(--st));gap:8px}
+.chat-head .icon{
+  width:40px;height:40px;border-radius:50%;
+  background:rgba(15,19,38,.55);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+  color:#fff;box-shadow:0 8px 22px -14px rgba(0,0,0,.8);
+}
+.chat-head .who{
+  background:rgba(15,19,38,.55);border:1px solid rgba(255,255,255,.16);
+  border-radius:24px;padding:4px 16px 4px 6px;
+  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+  box-shadow:0 8px 22px -14px rgba(0,0,0,.8);
+}
+html.light .chat-head .icon,html.light .chat-head .who{
+  background:rgba(255,255,255,.82);border-color:rgba(20,30,70,.14);color:#141A33;
+  box-shadow:0 8px 20px -14px rgba(20,30,70,.5)}
+html.light .chat-head #chatTitle{color:#141A33}
+html.light .chat-head #chatStatus{color:#5A6386}
+
+/* поле ввода — «пилюля» со стеклом и круглая кнопка */
+.composer{background:transparent !important;border-top:0 !important;backdrop-filter:none !important;
+  gap:8px;padding:6px calc(10px + var(--sr)) calc(10px + var(--sb)) calc(10px + var(--sl))}
+.cpill{flex:1;display:flex;min-width:0}
+.composer textarea{
+  flex:1;min-height:46px;max-height:140px;border-radius:24px;padding:12px 18px;
+  background:rgba(15,19,38,.62);border:1px solid rgba(255,255,255,.18);color:#fff;
+  backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
+  box-shadow:0 10px 26px -18px rgba(0,0,0,.9);
+}
+.composer textarea::placeholder{color:rgba(255,255,255,.55)}
+html.light .composer textarea{background:rgba(255,255,255,.86);color:#141A33;border-color:rgba(20,30,70,.14)}
+html.light .composer textarea::placeholder{color:#8A91AA}
+.composer .icon.cbtn{
+  width:44px;height:44px;border-radius:50%;font-size:19px;
+  background:rgba(15,19,38,.55);border:1px solid rgba(255,255,255,.18);color:#fff;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+}
+html.light .composer .icon.cbtn{background:rgba(255,255,255,.82);color:#141A33;border-color:rgba(20,30,70,.14)}
+.composer .round.cbtn-send{
+  width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:20px;
+  background:rgba(15,19,38,.55);border:1px solid rgba(255,255,255,.2);color:#fff;
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  box-shadow:0 12px 28px -16px rgba(0,0,0,.9);transition:transform .2s var(--spring),background .25s
+}
+.composer .round.cbtn-send.send-ready{background:var(--grad);border-color:transparent;transform:scale(1.04)}
+html.light .composer .round.cbtn-send{background:rgba(255,255,255,.86);color:#141A33;border-color:rgba(20,30,70,.14)}
+html.light .composer .round.cbtn-send.send-ready{color:#fff}
+.composer .round.cbtn-send:active{transform:scale(.92)}
+
+/* окно чатов — стеклянная подложка под списком */
+#side{background:linear-gradient(rgba(13,17,35,.42),rgba(13,17,35,.42));backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%)}
+html.light #side{background:linear-gradient(rgba(255,255,255,.55),rgba(255,255,255,.55))}
+
+/* в открытом чате нижняя панель не нужна — она мешает полю ввода */
+body.in-chat .tabbar{display:none !important}
+body.in-chat #main{bottom:0 !important}
+
+/* плавное закрытие свайпом влево */
+#chat{transition:transform .34s var(--spring),opacity .3s}
+#chat.swiping{transition:none}
+.page.swiping{transition:none}
+.sheet-wrap.page-mode .sheet{transition:transform .34s var(--spring)}

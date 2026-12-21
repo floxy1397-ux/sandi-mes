@@ -174,6 +174,7 @@ footer .links{margin:0}
       <a href="#features">Возможности</a>
       <a href="#start">Как начать</a>
       <a href="#news">Что нового</a>
+      <a href="#dev">Разработка</a>
       <a href="#faq">Вопросы</a>
     </nav>
     <a class="btn primary dl" href="#">Скачать</a>
@@ -195,7 +196,7 @@ footer .links{margin:0}
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22A11.4 11.4 0 0 0 12 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
           Скачать для Android <span class="soon">скоро</span>
         </a>
-        <a class="btn big web" href="app/" target="_blank" rel="noopener">
+        <a class="btn big web" href="/app/" target="_blank" rel="noopener">
           Веб-версия
         </a>
         <a class="btn big ios" href="#">Скачать для iPhone и iPad</a>
@@ -308,6 +309,22 @@ footer .links{margin:0}
     <div class="center more"><button class="btn" id="moreBtn">Показать все версии</button></div>
   </section>
 
+  <!-- разработка -->
+  <section id="dev">
+    <div class="center">
+      <div class="kicker reveal">Разработка</div>
+      <h2 class="reveal">Сделано разработчиком с нуля</h2>
+      <p class="sub reveal">Sandi — личный некоммерческий проект: мессенджер, сервер, сайт и мобильные приложения написаны с нуля, без готовых мессенджер-платформ и SDK.</p>
+    </div>
+    <div class="faq">
+      <details class="reveal" open><summary>Что это за проект</summary><p>Sandi — учебно-практический проект разработки мессенджера: собственный протокол обмена сообщениями, сервер на ASP.NET Core, настольный клиент на C#/WPF, веб-версия (PWA), оболочки для Android (WebView) и iPhone (WKWebView). Проект некоммерческий: в нём нет рекламы, платных подписок и покупок — только демонстрация того, как всё устроено внутри.</p></details>
+      <details class="reveal"><summary>Технологии</summary><p>Сервер: C#, ASP.NET Core 10 (minimal API), SignalR (WebSocket), SQLite, MailKit (SMTP), собственные Web Push (RFC 8291/8292), длинные опросы для уведомлений. Клиенты: C# / WPF (.NET 10, single-file exe), JavaScript PWA (без фреймворков), Android WebView (Java), iOS WKWebView (Swift), сборка iOS через Codemagic. Хранение: SQLite, медиафайлы на диске, вход по коду на почту, пароли только в виде хешей.</p></details>
+      <details class="reveal"><summary>Исходный код</summary><p>Код проекта открыт для просмотра: <a href="https://github.com/floxy1397-ux/sandi-mes" target="_blank" rel="noopener" style="color:#7c8cff;text-decoration:underline">github.com/floxy1397-ux/sandi-mes</a>. Там же — история версий, веб-версия и сборки приложений. Раздел «История обновлений» ниже показывает, как проект развивается от версии к версии.</p></details>
+      <details class="reveal"><summary>Для чего сайт</summary><p>Сайт — витрина проекта: скачать клиенты, открыть веб-версию и посмотреть, что нового. Это не коммерческий продукт и не сервис для заработка: проект развивается одним автором для себя и друзей.</p></details>
+    </div>
+  </section>
+
+
   <!-- вопросы -->
   <section id="faq">
     <div class="center">
@@ -330,7 +347,7 @@ footer .links{margin:0}
     <img src="img/logo.png" alt="">
     <h2>Попробуйте Sandi</h2>
     <p class="sub" style="margin:0 auto">Скачайте и напишите друзьям уже через минуту.</p>
-    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
+    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="/app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
     <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.1.5</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
   </div>
 </main>
@@ -347,14 +364,6 @@ footer .links{margin:0}
 
 <div class="toast" id="toast"><img src="img/logo.png" alt=""><div><b>Загрузка началась</b><small>Откройте Sandi.exe из папки «Загрузки»</small></div></div>
 
-<script>
-  // Ссылки на файлы берём из GitHub Releases — прямые скачивания без промежуточных страниц
-  window.SANDI_FILES = {
-    win: "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/Sandi.exe",
-    android: "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/Sandi.apk",
-    ios: "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/Sandi.ipa"
-  };
-</script>
 <script>
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)

@@ -1398,6 +1398,7 @@ function openSettings(opts) {
     <div class="set-group"><h4>Данные</h4>
       <button class="rowbtn" id="sPromo">🎟 <span>Ввести промокод</span></button>
       <button class="rowbtn" id="sCache">🧹 <span>Очистить кэш</span></button>
+        <button class="rowbtn" id="sSite">🌐 <span>Сайт Sandi</span></button>
     </div>
     <div class="set-group"><h4>Технические</h4>
       <label class="switch"><span>🔧 Диагностика звонка</span><input type="checkbox" id="sDiag" ${store.get("diag") === "1" ? "checked" : ""}></label>
@@ -1411,6 +1412,7 @@ function openSettings(opts) {
   $("#sBlocked") && ($("#sBlocked").onclick = () => { showBlockedList(); });
   $("#sCache") && ($("#sCache").onclick = () => clearAppCache());
   $("#sPromo").onclick = openPromo;
+    $("#sSite") && ($("#sSite").onclick = () => { const u = "https://floxy1397-ux.github.io/sandi-mes/"; if (native?.openUrl) native.openUrl(u); else window.open(u, "_blank", "noopener"); });
   $("#sDiag").onchange = (e) => store.set("diag", e.target.checked ? "1" : "0");
   // подсказка для iPhone: уведомления работают, только если Sandi добавлен на экран «Домой»
   if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !native) {

@@ -196,6 +196,20 @@ footer .links{margin:0}
 .share-txt p{color:var(--muted);font-size:14px;margin:5px 0 12px}
 .share-url{font-size:12.5px;color:var(--muted);margin-top:10px;word-break:break-all}
 @media(max-width:640px){.share-box{flex-direction:column;text-align:center}.share-txt{text-align:center}}
+/* Выбор установщика */
+.dl-modal{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(6,9,22,.72);backdrop-filter:blur(8px)}
+.dl-modal.hidden{display:none}
+.dl-card{position:relative;width:min(520px,100%);max-height:92vh;overflow:auto;background:#151a33;border:1px solid var(--line);border-radius:24px;padding:26px 24px 20px;box-shadow:0 30px 80px -30px rgba(0,0,0,.8);animation:dlIn .28s cubic-bezier(.16,1.42,.3,1) both}
+@keyframes dlIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+.dl-card h3{font-size:22px;margin:0 0 4px}
+.dl-card>p{color:var(--muted);font-size:14px;margin:0 0 14px}
+.dl-x{position:absolute;top:14px;right:14px;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--text);font-size:15px;cursor:pointer}
+.dl-opt{display:flex;flex-direction:column;gap:3px;padding:14px 16px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.04);margin-bottom:10px;transition:transform .18s,border-color .18s,background .18s}
+.dl-opt:hover{transform:translateY(-2px);border-color:rgba(139,147,255,.6);background:rgba(139,147,255,.1)}
+.dl-opt b{font-size:16px}
+.dl-opt span{color:var(--muted);font-size:13px;line-height:1.35}
+.dl-opt.primary{border-color:rgba(34,177,76,.55);background:linear-gradient(100deg,rgba(63,72,204,.25),rgba(34,177,76,.22))}
+.dl-note{color:var(--muted);font-size:12.5px;margin:6px 0 0}
 </style>
 </head>
 <body>
@@ -218,7 +232,7 @@ footer .links{margin:0}
 <main class="wrap">
   <div class="hero">
     <div class="reveal">
-      <a class="pill" href="#news"><span>2.1.8</span> Новое: сайт Sandi в настройках, 36 цветов и читаемость на любых обоях →</a>
+      <a class="pill" href="#news"><span>2.2.0</span> Новое: снег в чате, сжимаемое окно и установщики →</a>
       <h1>Sandi — мессенджер, который <em>сделан с нуля</em></h1>
       <p class="lead">Sandi (Санди) — мессенджер: чаты, группы, каналы, голосовые, кружки и звонки в одном красивом окне. Скачать мессенджер Sandi можно бесплатно и без рекламы.</p>
       <div class="cta">
@@ -367,7 +381,7 @@ footer .links{margin:0}
     </div>
     <div class="faq">
       <details class="reveal"><summary>Sandi бесплатный?</summary><p>Да, полностью бесплатный и без рекламы.</p></details>
-      <details class="reveal"><summary>Как установить?</summary><p>Никак — просто скачайте Sandi.exe и запустите. Если Windows покажет предупреждение SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае»: так бывает с новыми программами без платной цифровой подписи.</p></details>
+      <details class="reveal"><summary>Как установить?</summary><p>Нажмите «Скачать для Windows» и выберите: <b>установщик EXE</b> (рекомендуется), <b>установщик MSI</b> или <b>портативную версию</b> Sandi.exe без установки. Установщик сам создаст ярлык на рабочем столе и в меню «Пуск», а удалить Sandi можно через «Параметры → Приложения» или ярлык удаления. Если Windows покажет предупреждение SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае»: так бывает с новыми программами без платной цифровой подписи.</p></details>
       <details class="reveal"><summary>Как обновиться до новой версии?</summary><p>Скачайте Sandi.exe с этого сайта ещё раз и замените старый файл. Переписка хранится на сервере, поэтому ничего не пропадёт, а входить заново не придётся.</p></details>
       <details class="reveal"><summary>Где хранятся мои сообщения?</summary><p>На сервере Sandi, чтобы они были доступны после перезапуска. Пароль хранится только в виде «отпечатка» (хеша), а голосовые и кружки видят только участники переписки.</p></details>
       <details class="reveal"><summary>Есть версия для телефона?</summary><p>Да, есть приложение для Android 6 и новее — для телефонов и планшетов. Скачайте файл Sandi.apk кнопкой «Скачать для Android» и откройте его; если телефон спросит, разрешите установку из этого источника. Аккаунт и переписка те же, что на компьютере.</p></details>
@@ -383,9 +397,9 @@ footer .links{margin:0}
   <div class="final reveal">
     <img src="img/logo.png" alt="">
     <h2>Скачать мессенджер Sandi</h2>
-    <p class="sub" style="margin:0 auto">Скачайте мессенджер Sandi и напишите друзьям уже через минуту.</p>
+    <p class="sub" style="margin:0 auto">Скачайте мессенджер Sandi — установщик EXE, MSI или портативную версию — и напишите друзьям уже через минуту.</p>
     <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
-    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.1.8</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
+    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.2.0</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
       <div class="share-box">
         <div class="qr-wrap" id="qrWrap"><span>QR-код</span></div>
         <div class="share-txt">
@@ -408,6 +422,27 @@ footer .links{margin:0}
   </div>
 </footer>
 
+<div class="dl-modal hidden" id="dlModal" role="dialog" aria-modal="true" aria-labelledby="dlTitle">
+  <div class="dl-card">
+    <button class="dl-x" id="dlClose" type="button" aria-label="Закрыть">✕</button>
+    <h3 id="dlTitle">Скачать Sandi для Windows</h3>
+    <p>Выберите, что скачать:</p>
+    <a class="dl-opt primary" id="dlExe" href="#" download="Sandi-Setup.exe">
+      <b>Установщик EXE</b>
+      <span>Рекомендуется · ярлык на рабочем столе и в меню «Пуск», удаление через «Приложения»</span>
+    </a>
+    <a class="dl-opt" id="dlMsi" href="#" download="Sandi.msi">
+      <b>Установщик MSI</b>
+      <span>Для Windows с MSI · установка без мастера, ярлыки и удаление</span>
+    </a>
+    <a class="dl-opt" id="dlPortable" href="#" download="Sandi.exe">
+      <b>Портативная версия (Sandi.exe)</b>
+      <span>Без установки · просто запустите файл</span>
+    </a>
+    <p class="dl-note">Версия 2.2.0 — одинаковая во всех вариантах. Переписка и настройки сохраняются при любом способе.</p>
+  </div>
+</div>
+
 <div class="toast" id="toast"><img src="img/logo.png" alt=""><div><b>Загрузка началась</b><small>Откройте Sandi.exe из папки «Загрузки»</small></div></div>
 
 <script src="qrcode.min.js"></script>
@@ -415,16 +450,21 @@ footer .links{margin:0}
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
 const IS_PAGES = /github\.io$/i.test(location.hostname);
-const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/";
-const FILES = window.SANDI_FILES || (IS_PAGES
-  ? { win: RELEASE + "Sandi.exe", android: RELEASE + "Sandi.apk", ios: RELEASE + "Sandi.ipa" }
-  : { win: "/download", android: "/Sandi.apk", ios: "/Sandi.ipa" });
+const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.2.0/";
+const FILES = window.SANDI_FILES || {
+  win: RELEASE + "Sandi-Setup.exe",
+  msi: RELEASE + "Sandi.msi",
+  portable: RELEASE + "Sandi.exe",
+  android: IS_PAGES ? RELEASE + "Sandi.apk" : "/Sandi.apk",
+  ios: IS_PAGES ? RELEASE + "Sandi.ipa" : "/Sandi.ipa",
+};
 const DOWNLOAD_URL = FILES.win;
 
 // История версий (как в канале «Новости Sandi»)
 const NEWS = [
-  { v: "2.1.5", d: "02.12.2026", t: "Обои и свайпы", a: ["Свои обои чата: 4 варианта и своё фото", "Светлая тема: белый фон и обводка сообщений", "Окна и меню закрываются свайпами", "Анимации на телефонах в 2 раза плавнее", "Голосовые без ограничения по длине, кружки — до минуты"] },
+  { v: "2.2.0", d: "22.12.2026", t: "Снег, компактное окно и установщики", a: ["Снег в чате: на фоне и пузырях сообщений — включён по умолчанию", "Отключается в настройках: «Снег на фоне и сообщениях»", "Windows: окно сжимается до размера телефона — список ↔ чат, всё читаемо", "Горки снега по верхней грани окна", "Установщики Sandi-Setup.exe и Sandi.msi: ярлыки и удаление", "На сайте выбор: EXE-установщик, MSI или портативная версия"] },
     { v: "2.1.8", d: "22.12.2026", t: "Сайт, цвета и читаемость", a: ["Windows: кнопка «Сайт Sandi» в настройках и 36 цветов", "Веб и телефоны: сообщения читаются на любых обоях", "История и настройки — на весь экран, свайпы вправо", "Сайт: раздел «Разработка», QR-код и кнопка «Поделиться»", "Клавиатура на телефоне больше не дёргает экран"] },
+  { v: "2.1.5", d: "02.12.2026", t: "Обои и свайпы", a: ["Свои обои чата: 4 варианта и своё фото", "Светлая тема: белый фон и обводка сообщений", "Окна и меню закрываются свайпами", "Анимации на телефонах в 2 раза плавнее", "Голосовые без ограничения по длине, кружки — до минуты"] },
   { v: "2.1", d: "18.11.2026", t: "Подарки и промокоды", a: ["188 подарков: каждая редкость в 5 раз больше", "Мифические подарки от 10 000 scoins", "Подарки рядом с ником — до трёх, как в Telegram", "Можно подарить подарок себе", "Промокоды: 8 символов, одноразовые, действуют полгода", "Звонки продолжаются в фоне на Android"] },
   { v: "2.0", d: "16.11.2026", t: "Большое обновление", a: ["Истории на 24 часа — в веб-версии и на телефонах", "Боты со своим токеном", "Подарки за scoins и промокоды", "ИИ-помощник на DeepSeek отвечает по вашей переписке", "Фото, видео и любые файлы до 100 МБ", "Удаление сообщений у себя и у всех", "Звонки iPhone ↔ Android: исправлен звук"] },
   { v: "1.7", d: "15.11.2026", t: "Уведомления, даже когда Sandi закрыт", a: ["Веб-версия Sandi прямо в браузере", "Сообщения приходят уведомлением, даже когда Sandi закрыт — на всех устройствах", "Windows: Sandi сворачивается в значок у часов и запускается вместе с Windows", "Android 1.2: фоновая служба уведомлений"] },
@@ -486,16 +526,30 @@ document.querySelectorAll(".apk").forEach(a => {
     });
   }
 });
-document.querySelectorAll(".dl").forEach(a => {
-  a.href = DOWNLOAD_URL;
-  a.setAttribute("download", "Sandi.exe");
-  a.addEventListener("click", () => {
-    toast.querySelector("b").textContent = "Загрузка началась";
-    toast.querySelector("small").textContent = "Откройте Sandi.exe из папки «Загрузки»";
-    toast.classList.add("show");
-    clearTimeout(window._t); window._t = setTimeout(() => toast.classList.remove("show"), 5000);
+  // Кнопки «Скачать для Windows»: выбор — установщик EXE, MSI или портативная версия
+  const dlModal = document.getElementById("dlModal");
+  const dlExe = document.getElementById("dlExe"), dlMsi = document.getElementById("dlMsi"), dlPortable = document.getElementById("dlPortable");
+  if (dlExe) dlExe.href = FILES.win;
+  if (dlMsi) dlMsi.href = FILES.msi;
+  if (dlPortable) dlPortable.href = FILES.portable;
+  function showDlModal(){ if (!dlModal) return; dlModal.classList.remove("hidden"); document.body.style.overflow = "hidden"; }
+  function hideDlModal(){ if (!dlModal) return; dlModal.classList.add("hidden"); document.body.style.overflow = ""; }
+  document.querySelectorAll(".dl").forEach(a => {
+    a.href = FILES.win;
+    a.setAttribute("download", "Sandi-Setup.exe");
+    a.addEventListener("click", (e) => { e.preventDefault(); showDlModal(); });
   });
-});
+  document.getElementById("dlClose")?.addEventListener("click", hideDlModal);
+  dlModal?.addEventListener("click", (e) => { if (e.target === dlModal) hideDlModal(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") hideDlModal(); });
+  const dlToast = (small) => {
+    toast.querySelector("b").textContent = "Загрузка началась";
+    toast.querySelector("small").textContent = small;
+    toast.classList.add("show"); clearTimeout(window._t); window._t = setTimeout(() => toast.classList.remove("show"), 6000);
+  };
+  dlExe?.addEventListener("click", () => { hideDlModal(); dlToast("Запустите Sandi-Setup.exe из папки «Загрузки» и следуйте подсказкам"); });
+  dlMsi?.addEventListener("click", () => { hideDlModal(); dlToast("Запустите Sandi.msi из папки «Загрузки» — установка начнётся сразу"); });
+  dlPortable?.addEventListener("click", () => { hideDlModal(); dlToast("Откройте Sandi.exe из папки «Загрузки» — установка не нужна"); });
 
 // Тень у шапки при прокрутке
 const header = document.getElementById("top");

@@ -196,7 +196,7 @@ footer .links{margin:0}
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22A11.4 11.4 0 0 0 12 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
           Скачать для Android <span class="soon">скоро</span>
         </a>
-        <a class="btn big web" href="/app/" target="_blank" rel="noopener">
+        <a class="btn big web" href="app/" target="_blank" rel="noopener">
           Веб-версия
         </a>
         <a class="btn big ios" href="#">Скачать для iPhone и iPad</a>
@@ -347,7 +347,7 @@ footer .links{margin:0}
     <img src="img/logo.png" alt="">
     <h2>Попробуйте Sandi</h2>
     <p class="sub" style="margin:0 auto">Скачайте и напишите друзьям уже через минуту.</p>
-    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="/app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
+    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
     <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.1.5</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
   </div>
 </main>
@@ -367,7 +367,11 @@ footer .links{margin:0}
 <script>
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
-const FILES = window.SANDI_FILES || { win: "/download", android: "/Sandi.apk", ios: "/Sandi.ipa" };
+const IS_PAGES = /github\.io$/i.test(location.hostname);
+const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.1.5/";
+const FILES = window.SANDI_FILES || (IS_PAGES
+  ? { win: RELEASE + "Sandi.exe", android: RELEASE + "Sandi.apk", ios: RELEASE + "Sandi.ipa" }
+  : { win: "/download", android: "/Sandi.apk", ios: "/Sandi.ipa" });
 const DOWNLOAD_URL = FILES.win;
 
 // История версий (как в канале «Новости Sandi»)

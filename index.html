@@ -232,7 +232,7 @@ footer .links{margin:0}
 <main class="wrap">
   <div class="hero">
     <div class="reveal">
-      <a class="pill" href="#news"><span>2.2.1</span> Новое: закрепление окон и размер за все грани →</a>
+      <a class="pill" href="#news"><span>2.2.2</span> Новое: стрелки-курсоры у краёв и углов окна →</a>
       <h1>Sandi — мессенджер, который <em>сделан с нуля</em></h1>
       <p class="lead">Sandi (Санди) — мессенджер: чаты, группы, каналы, голосовые, кружки и звонки в одном красивом окне. Скачать мессенджер Sandi можно бесплатно и без рекламы.</p>
       <div class="cta">
@@ -399,7 +399,7 @@ footer .links{margin:0}
     <h2>Скачать мессенджер Sandi</h2>
     <p class="sub" style="margin:0 auto">Скачайте мессенджер Sandi — установщик EXE, MSI или портативную версию — и напишите друзьям уже через минуту.</p>
     <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
-    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.2.1</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
+    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.2.2</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
       <div class="share-box">
         <div class="qr-wrap" id="qrWrap"><span>QR-код</span></div>
         <div class="share-txt">
@@ -439,7 +439,7 @@ footer .links{margin:0}
       <b>Портативная версия (Sandi.exe)</b>
       <span>Без установки · просто запустите файл</span>
     </a>
-    <p class="dl-note">Версия 2.2.1 — одинаковая во всех вариантах. Переписка и настройки сохраняются при любом способе.</p>
+    <p class="dl-note">Версия 2.2.2 — одинаковая во всех вариантах. Переписка и настройки сохраняются при любом способе.</p>
   </div>
 </div>
 
@@ -450,7 +450,7 @@ footer .links{margin:0}
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
 const IS_PAGES = /github\.io$/i.test(location.hostname);
-const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.2.1/";
+const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.2.2/";
 const FILES = window.SANDI_FILES || {
   win: RELEASE + "Sandi-Setup.exe",
   msi: RELEASE + "Sandi.msi",
@@ -462,6 +462,7 @@ const DOWNLOAD_URL = FILES.win;
 
 // История версий (как в канале «Новости Sandi»)
 const NEWS = [
+  { v: "2.2.2", d: "22.12.2026", t: "Стрелки-курсоры у краёв и углов", a: ["У боковых граней окна — курсор ↔, у верхней и нижней — ↕, в углах — ⤡ и ⤢", "Сразу видно, что окно можно потянуть и изменить размер", "Зона захвата у краёв расширена — удобнее попадать мышью", "Всё из 2.2.1: Snap Layouts, закрепление к половинам и четвертям, Win+стрелки"] },
   { v: "2.2.1", d: "22.12.2026", t: "Закрепление окон и размер за все грани", a: ["Windows: окно крепится к половинам и четвертям экрана — как у всех приложений", "Наведите на «развернуть» — появится выбор области (Snap Layouts)", "Перетащите окно к краю экрана — прилипнет к половине; работают Win+стрелки", "Окно тянется за любую грань и угол: влево, вправо, вверх и вниз", "Минимум 400×320: на четверти экрана всё читаемо, меню само сворачивается"] },
   { v: "2.2.0", d: "22.12.2026", t: "Снег, компактное окно и установщики", a: ["Снег в чате: на фоне и пузырях сообщений — включён по умолчанию", "Отключается в настройках: «Снег на фоне и сообщениях»", "Windows: окно сжимается до размера телефона — список ↔ чат, всё читаемо", "Горки снега по верхней грани окна", "Установщики Sandi-Setup.exe и Sandi.msi: ярлыки и удаление", "На сайте выбор: EXE-установщик, MSI или портативная версия"] },
     { v: "2.1.8", d: "22.12.2026", t: "Сайт, цвета и читаемость", a: ["Windows: кнопка «Сайт Sandi» в настройках и 36 цветов", "Веб и телефоны: сообщения читаются на любых обоях", "История и настройки — на весь экран, свайпы вправо", "Сайт: раздел «Разработка», QR-код и кнопка «Поделиться»", "Клавиатура на телефоне больше не дёргает экран"] },

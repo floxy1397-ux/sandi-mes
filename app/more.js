@@ -2,6 +2,72 @@
 // звук уведомлений, управление каналом (для владельца и админов), поиск в переписке.
 "use strict";
 
+// ======================= СНЕГ =======================
+// Снежинки падают поверх фона и пузырей сообщений. По умолчанию включён; выключается в настройках.
+let snowRaf = 0, snowFlakes = [], snowW = 0, snowH = 0, snowLast = 0;
+function snowOn() { return store.get("snow") !== "0"; }
+function snowStop() {
+  if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+  const c = document.getElementById("snowCanvas");
+  if (c) c.remove();
+  snowFlakes = []; snowW = 0; snowH = 0;
+}
+function snowInit(w, h) {
+  const n = Math.max(26, Math.min(70, Math.round(w * h / 16000)));
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  snowFlakes = Array.from({ length: n }, () => ({
+    x: rnd(0, w), y: rnd(0, h), r: rnd(1.1, 3.2), vy: rnd(18, 55), vx: rnd(-12, 12), ph: rnd(0, Math.PI * 2), sp: rnd(0.6, 1.8), a: rnd(0.35, 0.85),
+  }));
+}
+function snowLoop(ts) {
+  snowRaf = 0;
+  if (!snowOn()) { snowStop(); return; }
+  const c = document.getElementById("snowCanvas");
+  if (!c) return;
+  if (document.body.classList.contains("in-chat") && !document.hidden && c.clientWidth > 0) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = c.clientWidth, h = c.clientHeight;
+    if (snowW !== w || snowH !== h) {
+      snowW = w; snowH = h; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+      snowInit(w, h); snowLast = 0;
+    }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const dt = Math.min(0.05, (ts - (snowLast || ts)) / 1000); snowLast = ts;
+    const light = document.documentElement.classList.contains("light");
+    for (const f of snowFlakes) {
+      f.y += f.vy * dt;
+      f.x += Math.sin(ts / 900 * f.sp + f.ph) * 14 * dt + f.vx * dt;
+      if (f.y > h + 6) { f.y = -6; f.x = Math.random() * w; }
+      if (f.x < -8) f.x = w + 8; else if (f.x > w + 8) f.x = -8;
+      const al = f.a * (0.65 + 0.35 * Math.sin(ts / 700 * f.sp + f.ph));
+      if (light) {
+        ctx.fillStyle = "rgba(92,122,196," + (al * 0.55).toFixed(3) + ")";
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255," + (al * 0.85).toFixed(3) + ")";
+        ctx.beginPath(); ctx.arc(f.x - f.r * 0.25, f.y - f.r * 0.25, f.r * 0.55, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = "rgba(255,255,255," + al.toFixed(3) + ")";
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  } else { snowLast = 0; }
+  snowRaf = requestAnimationFrame(snowLoop);
+}
+function applySnow() {
+  const chat = document.getElementById("chat");
+  if (!chat) return;
+  if (!snowOn()) { snowStop(); return; }
+  if (!document.getElementById("snowCanvas")) {
+    const c = document.createElement("canvas");
+    c.id = "snowCanvas";
+    chat.appendChild(c);
+  }
+  if (!snowRaf) snowRaf = requestAnimationFrame(snowLoop);
+}
+
+
 // ======================= ОФОРМЛЕНИЕ =======================
 const LOOK_DEFAULT = { theme: "dark", c1: "#3F48CC", c2: "#22B14C", glass: 1, anim: true };
 const LOGO_COLORS = ["#3F48CC", "#2563EB", "#1D4ED8", "#0EA5E9", "#06B6D4", "#14B8A6", "#22B14C", "#10B981", "#16A34A", "#84CC16", "#65A30D", "#A3E635", "#FACC15", "#F59E0B", "#F97316", "#FB923C", "#EF4444", "#DC2626", "#F43F5E", "#DB2777", "#EC4899", "#F472B6", "#A855F7", "#9333EA", "#7C3AED", "#6366F1", "#4F46E5", "#818CF8", "#64748B", "#475569", "#0F766E", "#0D9488", "#B45309", "#7E22CE", "#BE123C", "#1E40AF"];
@@ -28,6 +94,7 @@ function applyLook() {
   if (glow[1]) glow[1].style.background = l.c2;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#EEF1FA" : "#0E1226");
   applyWall();
+    applySnow();
 }
 (function lookCss() {
   const s = document.createElement("style");
@@ -72,6 +139,7 @@ html.light .pinned{background:#fff}
   document.head.appendChild(s);
 })();
 applyLook();
+applySnow();
 
 // ======================= ЗВУК УВЕДОМЛЕНИЙ =======================
 let soundCtx = null;
@@ -203,6 +271,7 @@ function moreSettingsHtml() {
     <span class="lbl">Второй цвет логотипа (низ)</span>${sw("sC2", l.c2)}
     <span class="lbl">Плотность стекла</span><input type="range" class="range" id="sGlass" min="0.3" max="2" step="0.1" value="${l.glass}">
     <label class="switch"><span>✨ Плавные анимации</span><input type="checkbox" id="sAnim" ${l.anim ? "checked" : ""}></label>
+      <label class="switch"><span>❄ Снег на фоне и сообщениях</span><input type="checkbox" id="sSnow" ${store.get("snow") === "0" ? "" : "checked"}></label>
     <span class="lbl">Обои чата</span>
     <div class="seg" id="sWall">${WALL_PRESETS.map(([n, g], i) => `<button data-w="${i}" class="${wallValue()?.kind === "preset" && wallValue()?.value === g ? "on" : ""}">${n}</button>`).join("")}</div>
     <button class="rowbtn" id="sWallPick">🖼 <span>Своё фото</span></button>
@@ -229,6 +298,7 @@ function bindMoreSettings(reopen) {
   $("#sC2").querySelectorAll("button").forEach(b => b.onclick = () => { saveLook({ ...look(), c2: b.dataset.c }); reopen(); });
   $("#sGlass").oninput = (e) => saveLook({ ...look(), glass: +e.target.value });
   $("#sAnim").onchange = (e) => saveLook({ ...look(), anim: e.target.checked });
+  $("#sSnow").onchange = (e) => { store.set("snow", e.target.checked ? "1" : "0"); applySnow(); };
   $("#sWall").querySelectorAll("button").forEach(b => b.onclick = () => {
     const preset = WALL_PRESETS[+b.dataset.w];
     setWall(preset ? { kind: "preset", value: preset[1] } : null);
@@ -237,7 +307,7 @@ function bindMoreSettings(reopen) {
   $("#sWallPick").onclick = () => $("#sWallFile").click();
   $("#sWallFile").onchange = (e) => { const f = e.target.files?.[0]; if (f) pickWallpaper(f, reopen); e.target.value = ""; };
   $("#sWallClear").onclick = () => { setWall(null); toast("Обои убраны", ""); reopen(); };
-  $("#sReset").onclick = () => { store.set("look", null); store.set("wall", null); applyLook(); toast("Оформление сброшено", ""); reopen(); };
+  $("#sReset").onclick = () => { store.set("look", null); store.set("wall", null); store.set("snow", null); applyLook(); applySnow(); toast("Оформление сброшено", ""); reopen(); };
   void l;
 }
 

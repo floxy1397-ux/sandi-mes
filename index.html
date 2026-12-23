@@ -232,7 +232,7 @@ footer .links{margin:0}
 <main class="wrap">
   <div class="hero">
     <div class="reveal">
-      <a class="pill" href="#news"><span>2.2.4</span> Новое: оригинальная иконка — пузырь с «S» и снегом →</a>
+      <a class="pill" href="#news"><span>2.2.5</span> Новое: фирменный логотип и читаемая иконка →</a>
       <h1>Sandi — мессенджер, который <em>сделан с нуля</em></h1>
       <p class="lead">Sandi (Санди) — мессенджер: чаты, группы, каналы, голосовые, кружки и звонки в одном красивом окне. Скачать мессенджер Sandi можно бесплатно и без рекламы.</p>
       <div class="cta">
@@ -399,7 +399,7 @@ footer .links{margin:0}
     <h2>Скачать мессенджер Sandi</h2>
     <p class="sub" style="margin:0 auto">Скачайте мессенджер Sandi — установщик EXE, MSI или портативную версию — и напишите друзьям уже через минуту.</p>
     <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
-    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.2.4</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
+    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.2.5</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
       <div class="share-box">
         <div class="qr-wrap" id="qrWrap"><span>QR-код</span></div>
         <div class="share-txt">
@@ -439,7 +439,7 @@ footer .links{margin:0}
       <b>Портативная версия (Sandi.exe)</b>
       <span>Без установки · просто запустите файл</span>
     </a>
-    <p class="dl-note">Версия 2.2.4 — одинаковая во всех вариантах. Переписка и настройки сохраняются при любом способе.</p>
+    <p class="dl-note">Версия 2.2.5 — одинаковая во всех вариантах. Переписка и настройки сохраняются при любом способе.</p>
   </div>
 </div>
 
@@ -450,7 +450,7 @@ footer .links{margin:0}
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
 const IS_PAGES = /github\.io$/i.test(location.hostname);
-const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.2.4/";
+const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.2.5/";
 const FILES = window.SANDI_FILES || {
   win: RELEASE + "Sandi-Setup.exe",
   msi: RELEASE + "Sandi.msi",
@@ -462,6 +462,7 @@ const DOWNLOAD_URL = FILES.win;
 
 // История версий (как в канале «Новости Sandi»)
 const NEWS = [
+  { v: "2.2.5", d: "23.12.2026", t: "Фирменный логотип и читаемая иконка", a: ["Вернули фирменный логотип Sandi: снежные волны и «SANDI» — как на сайте и в телефонах", "Иконка читаема на всех размерах: 16–24 px — фирменная «S», 32–48 px — крупная «SANDI», 64+ — полный логотип", "Фирменный логотип — у Sandi.exe, Sandi-Setup.exe, Sandi.msi, панели задач, трея и ярлыков", "В панели задач показывается лучший кадр иконки, а не уменьшенная картинка"] },
   { v: "2.2.4", d: "23.12.2026", t: "Оригинальная иконка", a: ["Новая оригинальная иконка: пузырь сообщения с фирменной «S», снежинки и снежный сугроб", "4 стиля в настройках: Классика, Тёмная, Неон, Минимализм — все в новом стиле", "Панель задач, превью окна, трей, ярлыки, Sandi.exe и сайт — иконка высокого качества (16–256 px)", "Читается даже в 16 px"] },
   { v: "2.2.3", d: "23.12.2026", t: "Новая чёткая иконка", a: ["Новая иконка: крупная «S» на фирменном сине-зелёном градиенте", "Панель задач, превью окна при наведении, трей, ярлыки и Sandi.exe — иконка высокого качества (16–256 px)", "Больше не размывается на маленьком размере", "Иконка сайта и логотип в шапке тоже обновлены"] },
   { v: "2.2.2", d: "22.12.2026", t: "Стрелки-курсоры у краёв и углов", a: ["У боковых граней окна — курсор ↔, у верхней и нижней — ↕, в углах — ⤡ и ⤢", "Сразу видно, что окно можно потянуть и изменить размер", "Зона захвата у краёв расширена — удобнее попадать мышью", "Всё из 2.2.1: Snap Layouts, закрепление к половинам и четвертям, Win+стрелки"] },

@@ -156,7 +156,7 @@ function preview(kind, text, fromMe) {
   if (kind === "photo") return p + "📷 Фото";
   if (kind === "video") return p + "🎬 Видео";
   if (kind === "file") return p + "📎 " + (text.split("|")[1] || "Файл");
-  if (kind === "gift") return p + "🎁 " + (text.split("|")[1] || "Подарок");
+  if (kind === "gift") { const gp = String(text || "").split("|"); return p + "🎁 " + (gp[1] || "Подарок") + (gp.length >= 7 && +gp[4] ? " #" + gp[4] : ""); }
   if (kind === "sticker") return p + text + " Стикер";
   return p + (text || "").replace(/\s+/g, " ");
 }
@@ -279,6 +279,8 @@ async function startMain() {
   $("#auth").classList.add("hidden"); $("#main").classList.remove("hidden");
   $("#meBtn").innerHTML = avatarHtml(me.avatar, me.username, 40); fillImages($("#meBtn"));
   api("/badges").then(b => { badges = b || badges; renderList(); }).catch(() => {});
+  // каталог подарков (эмодзи для fallback мини-моделей, тираж/остатки для 3D-просмотра)
+  api("/coins").then(c => { if (c && c.gifts) GiftsUI.setCatalog(c.gifts); }).catch(() => {});
   await loadChats();
     loadStories(); // панель историй появляется сразу после входа
   connectHub();
@@ -301,7 +303,7 @@ async function loadChats() {
   const seen = new Set();
   const upsert = (key, data) => { seen.add(key); const old = chats.get(key) || {}; chats.set(key, Object.assign(old, data, { key })); };
   for (const c of people || []) upsert(c.username, {
-    type: "user", username: c.username, title: c.username, avatar: c.avatar, online: c.online, lastSeen: c.lastSeen, gifts: c.displayGifts || "",
+    type: "user", username: c.username, title: c.username, avatar: c.avatar, online: c.online, lastSeen: c.lastSeen, gifts: c.displayGifts || "", giftIds: c.displayGiftIds || "",
     isBot: !!c.isBot,
     saved: c.username.toLowerCase() === me.username.toLowerCase(), lastAt: c.lastAt,
     preview: preview(c.lastKind, c.lastText, c.lastFromMe && c.username.toLowerCase() !== me.username.toLowerCase()),
@@ -330,11 +332,18 @@ function sortedChats() {
     return (parseDate(b.lastAt) || 0) - (parseDate(a.lastAt) || 0);
   });
 }
+// мини-модели подарков «у ника» (PNG по displayGiftIds; fallback — эмодзи displayGifts)
+function giftMini(c) {
+  if (!c) return "";
+  if (!c.giftIds && !c.gifts) return "";
+  if (window.GiftsUI) return GiftsUI.miniHtml(c.giftIds, c.gifts);
+  return c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "";
+}
 function itemHtml(c, extra = "") {
   const unread = c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread > 99 ? "99+" : c.unread}</span>` : "";
   return `<button class="item${current?.key === c.key ? " sel" : ""}" data-key="${esc(c.key)}">
     ${avatarHtml(c.avatar, c.title, 52, c.type === "user" && !c.saved && c.online)}
-    <span class="mid"><span class="t"><span class="ttl">${esc(c.title)}</span>${c.isBot ? `<span class="bot-tag">бот</span>` : ""}${badgeFor(c)}${c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : ""}</span><span class="p">${esc(extra || c.preview || "")}</span></span>
+    <span class="mid"><span class="t"><span class="ttl">${esc(c.title)}</span>${c.isBot ? `<span class="bot-tag">бот</span>` : ""}${badgeFor(c)}${giftMini(c)}</span><span class="p">${esc(extra || c.preview || "")}</span></span>
     <span class="r"><span class="time">${timeOf(c.lastAt)}</span>${unread}</span></button>`;
 }
 function renderList() {
@@ -429,7 +438,7 @@ async function openChat(key, fromHistory) {
     noMore = msgs.length < 50;
     renderMsgs(true);
     markRead();
-    if (c.type === "user" && !c.saved) api("/users/" + encodeURIComponent(c.username)).then(p => { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; renderHead(); }).catch(() => {});
+    if (c.type === "user" && !c.saved) api("/users/" + encodeURIComponent(c.username)).then(p => { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; if (p.displayGifts != null) c.gifts = p.displayGifts; if (p.displayGiftIds != null) c.giftIds = p.displayGiftIds; renderHead(); renderList(); }).catch(() => {});
     // бот ли собеседник: публичная инфа (описание, команды) — один раз, с кэшем
     if (c.type === "user" && !c.saved) lookupBot(c.username).then(b => {
       if (seq !== openSeq || current !== c) return;
@@ -454,7 +463,7 @@ function renderHead() {
   $("#chatAv").outerHTML = `<span class="av" id="chatAv"></span>`;
   $("#chatAv").outerHTML = avatarHtml(c.avatar, c.title, 42).replace('<span class="av-wrap">', '<span class="av-wrap" id="chatAv">');
   fillImages($("#chatHead"));
-  $("#chatTitle").innerHTML = `<span class="ttl">${esc(c.title)}</span>` + (isBot ? ` <span class="bot-tag">бот</span>` : "") + badgeFor(c) + (c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "");
+  $("#chatTitle").innerHTML = `<span class="ttl">${esc(c.title)}</span>` + (isBot ? ` <span class="bot-tag">бот</span>` : "") + badgeFor(c) + giftMini(c);
   const st = $("#chatStatus"); st.classList.remove("online");
   if (c.saved) st.textContent = "заметки — видите только вы";
   else if (c.type === "group") st.textContent = `${c.members || ""} участников`.trim();
@@ -506,7 +515,7 @@ function bubbleHtml(m, prev) {
   else if (m.kind === "photo") { const [id] = m.text.split("|"); body = `<div class="media ph" data-photo="${id}"><span class="play">📷</span></div>`; }
   else if (m.kind === "video") { const [id] = m.text.split("|"); body = `<div class="media vd" data-video="${id}"><span class="play">▶</span></div>`; }
   else if (m.kind === "file") { const parts = m.text.split("|"); body = `<div class="media fl" data-file="${parts[0]}" data-name="${esc(parts[1] || "файл")}"><span class="play">📎</span><span class="fname">${esc(parts[1] || "файл")}</span></div>`; }
-  else if (m.kind === "gift") { const gp = m.text.split("|"); const pr = +(gp[2] || 0); const r = giftRarity(pr); cls += " gift-b"; body = `<div class="gift-card" style="--g1:${r[1]};--g2:${r[2]}"><span class="g-emoji">${esc(gp[0])}</span><span class="g-title">${esc(gp[1] || "Подарок")}</span><span class="g-rar">${esc(r[0])} · ${pr}</span></div>`; }
+  else if (m.kind === "gift") { cls += " gift-b"; body = window.GiftsUI ? GiftsUI.messageCardHtml(m.text, { msgId: m.id }) : `<div class="gift-card"><span class="g-emoji">${esc((m.text || "").split("|")[0] || "🎁")}</span><span class="g-title">${esc((m.text || "").split("|")[1] || "Подарок")}</span></div>`; }
   else body = linkify(m.text);
   let foot = "";
   if (m.post) {
@@ -558,6 +567,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { ma
 
 // клики внутри переписки: голосовые, кружки, реакции, комментарии
 $("#msgsInner").onclick = (e) => {
+  const gc = e.target.closest(".gcard[data-msg]"); if (gc) { if (pressJustOpened) return; e.stopPropagation(); return openGiftMessage(gc); }
   const v = e.target.closest("[data-voice]"); if (v) return playVoice(v);
   const ci = e.target.closest("[data-circle]"); if (ci) return playCircle(ci);
   const ph = e.target.closest("[data-photo]"); if (ph) return loadPhoto(ph);
@@ -943,8 +953,8 @@ function onIncoming(key, raw, type) {
 window.sandiOpenChat = (key) => { if (me) openChat(key); };
 
 // ---------------- окна снизу и меню ----------------
-function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetWrap").classList.remove("hidden"); }
-function closeSheet() { if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.remove("page-mode"); $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
+function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetWrap").classList.remove("hidden", "page-mode", "gifts-mode"); }
+function closeSheet() { if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.remove("page-mode", "gifts-mode"); $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
 $("#sheetWrap").onclick = (e) => { if (e.target.id === "sheetWrap") closeSheet(); };
 
 // ---------- свайпы: окна и меню закрываются движением пальца, плавно ----------
@@ -1066,8 +1076,9 @@ async function openInfo() {
       : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi"
       : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера"
       : esc(lastSeenText(c.online, c.lastSeen));
+    const miniNow = c.saved ? GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true }) : GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true });
     openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)}${isBot ? ` <span class="bot-tag">бот</span>` : ""} ${badgeFor(c)}</h3>
-      <p class="note">${about}</p></div>
+      <p class="note">${about}</p>${miniNow ? `<div class="info-gifts" id="infoGifts">${miniNow}</div>` : `<div class="info-gifts" id="infoGifts"></div>`}</div>
         ${isBot && botCmds.length ? botCmdsHtml(c.bot) : ""}
         ${c.saved ? "" : `<button class="rowbtn" id="ciSearch">🔍 <span>Найти в переписке</span></button>`}
         ${c.saved ? "" : `<button class="rowbtn" id="ciBlock">${c.blocked ? "✅" : "🚫"} <span>${c.blocked ? "Разблокировать" : "Заблокировать"}</span></button>`}
@@ -1103,6 +1114,16 @@ async function openInfo() {
     $("#muteSw")?.addEventListener("change", async (e) => { try { await post(`/channels/${c.id}/mute`, { muted: !e.target.checked }); c.muted = !e.target.checked; updateComposer(); renderList(); } catch (er) { errToast(er); } });
     return;
   }
+  // у ника в профиле: подтягиваем свежие мини-модели (displayGiftIds + displayGifts)
+  if (c.type === "user" && !c.saved) {
+    api("/users/" + encodeURIComponent(c.username)).then(p => {
+      if (!p) return;
+      if (p.displayGifts != null) c.gifts = p.displayGifts;
+      if (p.displayGiftIds != null) c.giftIds = p.displayGiftIds;
+      const box = $("#infoGifts"); if (box) box.innerHTML = GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true });
+      renderHead(); renderList();
+    }).catch(() => {});
+  }
   fillImages($("#sheet"));
 }
 
@@ -1121,7 +1142,8 @@ async function openComments(postId) {
 }
 
 function openProfile() {
-  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${badges.owner && badges.owner.toLowerCase() === me.username.toLowerCase() ? `<p class="note" style="margin:6px 0 0">👑 Владыка мира · ⭐ ∞ звёзд</p>` : ""}</div>
+  const profMini = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${badges.owner && badges.owner.toLowerCase() === me.username.toLowerCase() ? `<p class="note" style="margin:6px 0 0">👑 Владыка мира · ⭐ ∞ звёзд</p>` : ""}${profMini ? `<div class="info-gifts prof-gifts" id="profGifts">${profMini}</div>` : ""}</div>
     <button class="rowbtn" id="pAvatar">🎨 <span>Сменить аватарку</span></button>
     <button class="rowbtn" id="pName">✏ <span>Сменить юзернейм</span></button>
     <button class="rowbtn" id="pPass">🔒 <span>${me.hasPassword ? "Сменить пароль" : "Задать пароль"}</span></button>
@@ -1752,8 +1774,10 @@ function addStory() {
 }
 setInterval(() => { if (me) loadStories(); }, 60000);
 
-// Редкость подарка по цене — та же логика, что на сервере.
+// Редкость подарка по цене — та же логика, что на сервере (совместимость со старым кодом).
 function giftRarity(price) {
+  const r = window.GiftsUI ? GiftsUI.rarityOf(price) : null;
+  if (r) return [r.name, r.from, r.to];
   if (price >= 10000) return ["Мифический", "#4A00E0", "#FFD400"];
   if (price >= 800) return ["Heirloom", "#22B14C", "#3F48CC"];
   if (price >= 400) return ["Легендарный", "#F59E0B", "#EF4444"];
@@ -1761,75 +1785,644 @@ function giftRarity(price) {
   if (price >= 50) return ["Редкий", "#2563EB", "#38BDF8"];
   return ["Обычный", "#6B7280", "#9CA3AF"];
 }
-// ======================= SCOINS И ПОДАРКИ =======================
-async function openGifts(to) {
-  const target = to || (current?.type === "user" ? current.username : "");
-  let data;
-  try { data = await api("/coins"); } catch (e) { return toast("Не удалось открыть подарки", e.message, { err: true }); }
-  openSheet(`<h3>Подарки</h3><p class="note" style="margin-top:-6px">${data.infinite ? "⭐ ∞ звёзд · <b>∞</b> scoins" : "Ваш баланс: <b>" + data.coins + "</b> scoins"}</p>
-    <label>Кому подарить<input class="field" id="gTo" placeholder="юзернейм" value="${esc(target)}" autocapitalize="off" spellcheck="false"></label>
-    <div class="row" style="display:flex;gap:8px;margin:-4px 0 8px"><button class="gho" id="gSelf">🎁 Себе</button><span class="note" style="align-self:center">подарок останется у вас и появится в «Избранном»</span></div>
-    <div id="gMine"><p class="note">Загружаю мои подарки…</p></div>
-    ${(() => {
-      const order = ["Обычный", "Редкий", "Эпический", "Легендарный", "Heirloom", "Мифический"];
-      const groups = new Map();
-      for (const g of data.gifts) {
-        const r = g.rarity || giftRarity(g.price)[0];
-        if (!groups.has(r)) groups.set(r, []);
-        groups.get(r).push(g);
-      }
-      return order.filter(r => groups.has(r)).map(r => `<h4 class="gift-group">${esc(r)} <i>${groups.get(r).length}</i></h4>
-        <div class="gifts">${groups.get(r).map(g => `<button class="gift-item" data-gift="${g.id}" style="--g1:${g.colorFrom || "#6B7280"};--g2:${g.colorTo || "#9CA3AF"}"><span>${g.emoji}</span><small>${esc(g.title)}</small><i class="rarity">${esc(g.rarity || "")}</i><b>${g.price}</b></button>`).join("")}</div>`).join("");
-    })()}
-    <div class="msg" id="gMsg"></div>
-    <p class="note">Подарок придёт в чат как сообщение. Монеты списываются с баланса. Полученный подарок можно продать — сервис удерживает комиссию.</p>`);
-  api("/gifts/mine").then(mine => {
-    const box = $("#gMine"); if (!box) return;
-    box.innerHTML = `<h3 style="margin:14px 0 6px">Мои подарки</h3><p class="note" style="margin:-2px 0 8px">Кнопка «У ника» ставит подарок рядом с ником (до трёх)</p>` + (mine.items.length
-      ? (() => {
-          const pinned = (me.displayGiftIds || "").split(",").filter(Boolean);
-          return mine.items.map(it => `<div class="rowbtn" style="display:flex;align-items:center;gap:8px"><span style="font-size:26px">${esc(it.emoji)}</span><span style="flex:1;min-width:0">${esc(it.title)}<br><small class="note">${it.from ? "от @" + esc(it.from) : "подарок"}</small></span><button class="gho" data-pin="${esc(it.gift)}">${pinned.includes(it.gift) ? "✓ У ника" : "У ника"}</button><button class="gho" data-sell="${it.id}">Продать за ${it.sellPrice}</button></div>`).join("");
-        })()
-        + `<p class="note">Комиссия сервиса ${mine.commission}% — при продаже вы получаете ${100 - mine.commission}% цены.</p>`
-      : `<p class="note">Подарков пока нет.</p>`);
-    box.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
-      // до трёх подарков рядом с ником, как в Telegram
-      let list = (me.displayGiftIds || "").split(",").filter(Boolean);
-      const id = b.dataset.pin;
-      if (list.includes(id)) list = list.filter(x => x !== id);
-      else {
-        if (list.length >= 3) { toast("Можно показать три подарка", "Сначала уберите один из выбранных", { err: true }); return; }
-        list.push(id);
-      }
-      try {
-        const r = await post("/me/display-gifts", { gifts: list });
-        me.displayGiftIds = r.displayGiftIds; me.displayGifts = r.displayGifts;
-        if (current?.key === me.username) { current.gifts = r.displayGifts; $("#chatTitle").innerHTML = esc(current.title) + (r.displayGifts ? `<span class="pgifts">${esc(r.displayGifts)}</span>` : ""); }
-        const own = chats.get(me.username); if (own) { own.gifts = r.displayGifts; renderList(); }
-        toast("Сохранено", r.displayGifts ? "У ника: " + r.displayGifts : "Подарки у ника скрыты");
-        openGifts(to);
-      } catch (e) { toast("Не вышло", e.message, { err: true }); }
-    });
-    box.querySelectorAll("[data-sell]").forEach(b => b.onclick = async () => {
-      try {
-        const r = await post("/gifts/sell", { itemId: +b.dataset.sell });
-        toast("Подарок продан", `+${r.payout} scoins (комиссия ${r.commission})`);
-        openGifts(to);
-      } catch (e) { toast("Не удалось продать", e.message, { err: true }); }
-    });
-  }).catch(() => {});
-  $("#gSelf")?.addEventListener("click", () => { const f = $("#gTo"); if (f) { f.value = me.username; f.focus(); } });
-  $("#sheet").querySelectorAll("[data-gift]").forEach(btn => btn.onclick = async () => {
-    const toName = $("#gTo").value.trim().replace(/^@/, "");
-    if (!toName) { $("#gMsg").textContent = "Укажите, кому подарить"; return; }
-    try {
-      const r = await post("/gifts/send", { to: toName, gift: btn.dataset.gift });
-      const self = toName.toLowerCase() === me.username.toLowerCase();
-      $("#gMsg").textContent = (self ? "Подарок у вас! Осталось " : "Отправлено! Осталось ") + (r.infinite ? "∞" : r.coins) + " scoins";
-      if (current?.type === "user" && current.username.toLowerCase() === toName.toLowerCase()) appendMsg(normalize(current, r.message));
-    } catch (e) { $("#gMsg").textContent = e.message; }
-  });
+// ======================= 3D-ПОДАРКИ: ВИТРИНА, КОЛЛЕКЦИЯ, ОБМЕН =======================
+const giftsState = {
+  data: null,       // ответ /coins (баланс, каталог, тиражи, фоны)
+  mine: null,       // ответ /gifts/mine (коллекция)
+  mineError: null,
+  mineLoading: false,
+  mineSeq: 0,
+  to: "",           // кому подарить
+  tab: "catalog",   // catalog | mine
+  sel: [],          // id подарков, выбранных для обмена 3→1
+  exMode: false,    // режим выбора подарков для обмена
+  preselect: "",    // какой подарок подсветить в витрине
+  busy: false,
+  seq: 0,
+};
+
+function giftsSheetOpen() {
+  return !$("#sheetWrap").classList.contains("hidden") && $("#sheetWrap").classList.contains("gifts-mode") && !!$("#gPane");
 }
+function giftsSheet(html) { openSheet(html); $("#sheetWrap").classList.add("page-mode", "gifts-mode"); }
+function giftsBalanceHtml() {
+  const d = giftsState.data || {};
+  if (d.infinite) return `<span class="gbal-inf">⭐ ∞</span><small>безлимит</small>`;
+  return `<b>${GiftsUI.fmtNum(d.coins || 0)}</b><small>scoins</small>`;
+}
+function giftsRefreshBalance() { const el = $("#gBal"); if (el) el.innerHTML = giftsBalanceHtml(); }
+function giftsRefreshMineCount() {
+  const el = $("#gMineCount"); if (!el) return;
+  const n = giftsState.mine ? (giftsState.mine.items || []).length : null;
+  if (n == null) return; // коллекция ещё грузится — не сбрасываем оптимистичный счётчик после отправки
+  el.textContent = String(n);
+  el.classList.remove("hidden");
+}
+function giftsUpdateToHint() {
+  const h = $("#gToHint"); if (!h) return;
+  const to = String(giftsState.to || "").trim();
+  if (!to) h.textContent = "тап по карточке — отправить";
+  else if (me && to.toLowerCase() === String(me.username || "").toLowerCase()) h.textContent = "себе — подарок останется у вас";
+  else h.textContent = "подарок придёт в чат @" + to;
+}
+
+function giftsLoadingHtml(text) {
+  return `<div class="gload"><i class="gspin"></i><span>${esc(text || "Загружаем…")}</span></div>`;
+}
+function giftsErrorHtml(title, msg, retryAttr) {
+  return `<div class="gempty"><div class="gempty-ico">🙈</div><b>${esc(title)}</b><p>${esc(msg || "")}</p><button type="button" class="primary gempty-btn" ${retryAttr || "data-gifts-retry"}>Попробовать снова</button></div>`;
+}
+
+function giftsCatalogGift(id) {
+  const list = (giftsState.data && giftsState.data.gifts) || [];
+  return list.find(g => g.id === id) || (window.GiftsUI ? GiftsUI.giftById(id) : null);
+}
+function giftsFindItem(id) {
+  return ((giftsState.mine && giftsState.mine.items) || []).find(it => +it.id === +id) || null;
+}
+function giftsCollectionOf(items) {
+  const srv = giftsState.mine && giftsState.mine.collection;
+  if (srv && srv.byRarity && srv.count != null) {
+    return { count: +srv.count || items.length, unique: +srv.unique || 0, value: +srv.value || 0, byRarity: srv.byRarity || {} };
+  }
+  const byRarity = {}, set = new Set(); let value = 0;
+  for (const it of items) {
+    const g = GiftsUI.normalizeGift(it);
+    byRarity[g.rarity] = (byRarity[g.rarity] || 0) + 1;
+    set.add(g.giftId);
+    value += g.value || 0;
+  }
+  return { count: items.length, unique: set.size, value, byRarity };
+}
+
+function giftsCatalogHtml() {
+  const d = giftsState.data;
+  if (!d) return giftsLoadingHtml("Загружаем витрину…");
+  const list = (d.gifts || []).slice().sort((a, b) => (+a.price || 0) - (+b.price || 0) || String(a.title || "").localeCompare(String(b.title || ""), "ru"));
+  if (!list.length) return `<div class="gempty"><div class="gempty-ico">🎁</div><b>Витрина пуста</b><p>Подарки скоро появятся.</p></div>`;
+  const groups = new Map();
+  for (const g of list) {
+    const r = g.rarity || GiftsUI.rarityOf(g.price).name;
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(g);
+  }
+  const order = GiftsUI.RARITY_ORDER.filter(r => groups.has(r));
+  const jump = order.map(r => {
+    const ri = GiftsUI.rarityByName(r) || {};
+    return `<button type="button" class="gjump-btn" data-jump="${esc(r)}"><i style="--c1:${ri.from || "#888"};--c2:${ri.to || "#aaa"}"></i>${esc(r)}<b>${groups.get(r).length}</b></button>`;
+  }).join("");
+  return `<div class="gcatalog">
+    <div class="gjump" aria-label="Редкости">${jump}</div>
+    ${order.map(r => {
+      const ri = GiftsUI.rarityByName(r) || {};
+      return `<h4 class="ggroup" data-r="${esc(r)}"><i class="gdot" style="--c1:${ri.from || "#888"};--c2:${ri.to || "#aaa"}"></i><span>${esc(r)}</span><em>${groups.get(r).length}</em><span class="gline"></span></h4>
+        <div class="ggrid ggrid--catalog">${groups.get(r).map(g => GiftsUI.catalogCardHtml(g)).join("")}</div>`;
+    }).join("")}
+    <p class="gfoot-note">Тап по карточке — подарить · кнопка «3D» — рассмотреть модель. У каждого экземпляра свой номер и фон; тираж ограничен.</p>
+  </div>`;
+}
+
+function giftsExchangeBarHtml() {
+  const st = giftsState;
+  const items = (st.sel || []).map(id => giftsFindItem(id)).filter(Boolean);
+  const rar = items[0] ? items[0].rarity : "";
+  const ready = items.length === 3 && items.every(it => it.rarity === rar);
+  return `<div class="gex-bar" id="gExBar">
+    <div class="gex-bar-info"><b>${items.length} / 3</b><span>${items.length ? esc(rar) + (ready ? " · готово к обмену" : " · выберите ещё " + (3 - items.length)) : "Выберите 3 подарка одной редкости"}</span></div>
+    <button type="button" class="gho gex-cancel" data-ex-cancel>Отмена</button>
+    <button type="button" class="primary gex-go" data-ex-go ${ready ? "" : "disabled"}>Обменять 3 → 1</button>
+  </div>`;
+}
+
+function giftsMineHtml() {
+  const st = giftsState;
+  if (!st.mine) {
+    if (st.mineError) return giftsErrorHtml("Не удалось загрузить коллекцию", st.mineError, "data-mine-retry");
+    return giftsLoadingHtml("Собираем коллекцию…");
+  }
+  const items = st.mine.items || [];
+  const col = giftsCollectionOf(items);
+  const pinned = String(me.displayGiftIds || "").split(",").filter(Boolean);
+  const sel = new Set((st.sel || []).map(Number));
+  const elig = {};
+  for (const it of items) {
+    const r = it.rarity || GiftsUI.rarityOf(it.price).name;
+    if (r !== "Мифический") elig[r] = (elig[r] || 0) + 1;
+  }
+  const eligTotal = Object.keys(elig).reduce((n, k) => n + elig[k], 0);
+  const comm = st.mine.commission != null ? +st.mine.commission : 20;
+  const rarChips = GiftsUI.RARITY_ORDER.filter(r => col.byRarity && col.byRarity[r]).map(r => {
+    const ri = GiftsUI.rarityByName(r) || {};
+    return `<span class="gsum-pill"><i style="--c1:${ri.from || "#888"};--c2:${ri.to || "#aaa"}"></i>${esc(r)} <b>${col.byRarity[r]}</b></span>`;
+  }).join("");
+  const eligChips = GiftsUI.RARITY_ORDER.filter(r => elig[r]).map(r => {
+    const ri = GiftsUI.rarityByName(r) || {};
+    return `<span class="gex-pill"><i style="--c1:${ri.from || "#888"};--c2:${ri.to || "#aaa"}"></i>${esc(r)} ×${elig[r]}</span>`;
+  }).join("");
+  const grid = items.length
+    ? `<div class="ggrid ggrid--mine">${items.map(it => GiftsUI.mineCardHtml(it, { pinned: pinned.includes(it.gift), selected: sel.has(+it.id) })).join("")}</div>`
+    : `<div class="gempty"><div class="gempty-ico">🎁</div><b>Подарков пока нет</b><p>Подарите подарок себе или другу — он появится здесь с номером, фоном и стоимостью.</p><button type="button" class="primary gempty-btn" data-empty-go>Открыть витрину</button></div>`;
+  return `<div class="gmine${st.exMode ? " exmode" : ""}">
+    <div class="gsum">
+      <div class="gsum-head"><span class="gsum-k">Коллекция</span><span class="gsum-comm">продажа: ${100 - comm}% стоимости · комиссия ${comm}%</span></div>
+      <div class="gsum-nums">
+        <div><b>${col.count}</b><small>всего</small></div>
+        <div><b>${col.unique}</b><small>уникальных</small></div>
+        <div><b>${GiftsUI.fmtNum(col.value)}</b><small>стоимость, scoins</small></div>
+      </div>
+      ${rarChips ? `<div class="gsum-rar">${rarChips}</div>` : ""}
+    </div>
+    <div class="gex">
+      <div class="gex-head">
+        <div class="gex-title"><b>Обмен 3 → 1</b><small>3 подарка одной редкости → 1 подарок следующей редкости</small></div>
+        <button type="button" class="gho gex-toggle${st.exMode ? " on" : ""}" data-ex-toggle="${st.exMode ? "0" : "1"}" ${eligTotal >= 3 || st.exMode ? "" : "disabled"}>${st.exMode ? "Отменить" : "Выбрать"}</button>
+      </div>
+      <p class="gex-note">Обычный → Редкий → Эпический → Легендарный → Heirloom → Мифический. Мифические не обмениваются; закреплённые «у ника» участвуют, ник пересчитается.</p>
+      <div class="gex-elig"><span class="gex-elig-k">Можно обменять:</span>${eligChips || `<em>пока нечего — нужно 3 подарка одной редкости</em>`}</div>
+    </div>
+    ${grid}
+    <p class="gfoot-note">«У ника» — до трёх подарков рядом с ником (в списке чатов, шапке и профиле). Продажа сразу зачисляет scoins на баланс.</p>
+    ${st.exMode ? giftsExchangeBarHtml() : ""}
+  </div>`;
+}
+
+function giftsPaneHtml() {
+  if (giftsState.tab === "mine") return giftsMineHtml();
+  return giftsCatalogHtml();
+}
+
+function giftsShellHtml() {
+  const st = giftsState;
+  const mineCount = st.mine ? (st.mine.items || []).length : null;
+  const mineTab = st.tab === "mine";
+  return `<div class="gpage">
+    <div class="gsheet-head">
+      <button type="button" class="icon gback" id="gBack" aria-label="Назад">←</button>
+      <h3>Подарки <span class="g3d-tag">3D</span></h3>
+      <div class="gbal" id="gBal">${giftsBalanceHtml()}</div>
+    </div>
+    <div class="gto-row${mineTab ? " hidden" : ""}" id="gToRow">
+      <div class="gto-head"><label class="gto-label" for="gTo">Кому подарить</label><span class="gto-hint" id="gToHint">тап по карточке — отправить</span></div>
+      <div class="gto-line">
+        <div class="gto-field"><span>@</span><input id="gTo" placeholder="юзернейм" value="${esc(st.to || "")}" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="gho gself" id="gSelf" title="Подарить себе — подарок появится в «Избранном» и в «Моих подарках»">🎁 Себе</button>
+      </div>
+    </div>
+    <div class="gtabs" role="tablist">
+      <button type="button" role="tab" data-gtab="catalog" class="${mineTab ? "" : "on"}">🎁 Витрина</button>
+      <button type="button" role="tab" data-gtab="mine" class="${mineTab ? "on" : ""}">💎 Мои подарки<i class="gtab-n${mineCount == null ? " hidden" : ""}" id="gMineCount">${mineCount == null ? "" : mineCount}</i></button>
+    </div>
+    <div class="gpane" id="gPane">${giftsPaneHtml()}</div>
+  </div>`;
+}
+
+function giftsBindShell() {
+  const sheet = $("#sheet");
+  const back = $("#gBack"); if (back) back.onclick = () => closeSheet();
+  const self = $("#gSelf");
+  if (self) self.onclick = () => {
+    giftsState.to = me.username;
+    const f = $("#gTo"); if (f) { f.value = me.username; try { f.focus(); } catch {} }
+    giftsUpdateToHint();
+  };
+  const toInput = $("#gTo");
+  if (toInput) {
+    toInput.oninput = () => { giftsState.to = toInput.value.trim().replace(/^@/, ""); giftsUpdateToHint(); };
+    toInput.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); toInput.blur(); } };
+  }
+  sheet.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => giftsSetTab(b.dataset.gtab));
+  const pane = $("#gPane"); if (pane) pane.onclick = giftsPaneClick;
+  giftsUpdateToHint();
+}
+
+// Ленивые PNG в длинной витрине: грузим карточки заранее (за 420px до экрана), чтобы не тянуть все 188 сразу.
+let giftsImgObs = null;
+function giftsObserveImages() {
+  const sheet = $("#sheet"); if (!sheet) return;
+  if (giftsImgObs) { try { giftsImgObs.disconnect(); } catch {} giftsImgObs = null; }
+  const imgs = Array.from(sheet.querySelectorAll('.gcard-img[loading="lazy"]'));
+  if (!imgs.length) return;
+  if (!("IntersectionObserver" in window)) { imgs.forEach(im => { try { im.loading = "eager"; } catch {} }); return; }
+  giftsImgObs = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      const im = en.target;
+      try { im.loading = "eager"; } catch {}
+      // некоторым WebView мало смены loading — подталкиваем загрузку, если она ещё не началась
+      if (!im.complete && im.getAttribute("data-pushed") !== "1") {
+        im.setAttribute("data-pushed", "1");
+        const src = im.getAttribute("src");
+        if (src) im.src = src;
+      }
+      try { giftsImgObs && giftsImgObs.unobserve(im); } catch {}
+    }
+  }, { root: sheet, rootMargin: "420px 0px", threshold: 0.01 });
+  imgs.forEach(im => giftsImgObs.observe(im));
+}
+function giftsRerenderPane(opts) {
+  opts = opts || {};
+  const sheet = $("#sheet"), pane = $("#gPane"); if (!sheet || !pane) return;
+  const sc = sheet.scrollTop;
+  pane.innerHTML = giftsPaneHtml();
+  sheet.scrollTop = opts.keepScroll ? sc : 0;
+  giftsObserveImages();
+}
+function giftsSetTab(tab) {
+  const st = giftsState;
+  st.tab = tab === "mine" ? "mine" : "catalog";
+  $("#sheet").querySelectorAll("[data-gtab]").forEach(b => b.classList.toggle("on", b.dataset.gtab === st.tab));
+  const row = $("#gToRow"); if (row) row.classList.toggle("hidden", st.tab !== "catalog");
+  giftsRerenderPane();
+  giftsUpdateToHint();
+  if (!st.mine && !st.mineLoading) giftsLoadMine();
+}
+
+async function giftsFetchMine() {
+  const st = giftsState;
+  const seq = ++st.mineSeq;
+  st.mineLoading = true;
+  try {
+    const m = await api("/gifts/mine");
+    if (seq !== st.mineSeq) return null;
+    st.mine = m && Array.isArray(m.items) ? m : { items: [], commission: 20, collection: null };
+    st.mineError = null;
+    giftsRefreshMineCount();
+    return st.mine;
+  } catch (e) {
+    if (seq !== st.mineSeq) return null;
+    st.mineError = e.message || "Ошибка";
+    giftsRefreshMineCount();
+    return null;
+  } finally {
+    if (seq === st.mineSeq) st.mineLoading = false;
+  }
+}
+async function giftsLoadMine() {
+  const st = giftsState;
+  if (st.mineLoading) return;
+  const wasMine = st.tab === "mine";
+  const m = await giftsFetchMine();
+  if (!m || !giftsSheetOpen()) return;
+  if (st.tab === "mine") giftsRerenderPane({ keepScroll: wasMine });
+}
+
+async function giftsSyncMe() {
+  try {
+    const m = await api("/me");
+    if (!m) return;
+    me.displayGifts = m.displayGifts || "";
+    me.displayGiftIds = m.displayGiftIds || "";
+    const own = chats.get(me.username);
+    if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; }
+    renderList();
+    if (current && current.type === "user" && current.username === me.username) {
+      current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; renderHead();
+    }
+    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+  } catch {}
+}
+
+async function openGifts(to, opts) {
+  opts = opts || {};
+  const st = giftsState;
+  const target = to != null ? String(to || "") : (current?.type === "user" ? current.username : "");
+  st.to = target.replace(/^@/, "");
+  st.tab = opts.tab === "mine" ? "mine" : "catalog";
+  st.sel = []; st.exMode = false; st.preselect = opts.preselect || "";
+  st.data = null; st.mine = null; st.mineError = null; st.mineLoading = false;
+  st.mineSeq = (st.mineSeq || 0) + 1;
+  const seq = ++st.seq;
+  giftsSheet(giftsShellHtml());
+  giftsBindShell();
+  let data;
+  try { data = await api("/coins"); }
+  catch (e) {
+    if (seq !== st.seq || !giftsSheetOpen()) return;
+    const pane = $("#gPane"); if (pane) pane.innerHTML = giftsErrorHtml("Не удалось открыть подарки", e.message || "Проверьте связь");
+    return;
+  }
+  if (seq !== st.seq || !giftsSheetOpen()) return;
+  st.data = data || { gifts: [], coins: 0 };
+  GiftsUI.setCatalog(st.data.gifts || []);
+  giftsRefreshBalance();
+  giftsSetTab(st.tab);
+  if (st.preselect) {
+    const want = st.preselect; st.preselect = "";
+    setTimeout(() => {
+      if (!giftsSheetOpen() || st.tab !== "catalog") return;
+      const card = $("#gcard-" + want);
+      if (card) { try { card.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} card.classList.add("pulse"); setTimeout(() => card.classList.remove("pulse"), 2200); }
+    }, 160);
+  }
+}
+
+function giftsToggleExMode(on) {
+  giftsState.exMode = !!on;
+  giftsState.sel = [];
+  if (giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true });
+}
+function giftsToggleSelect(id) {
+  const st = giftsState;
+  const it = giftsFindItem(id); if (!it) return;
+  const n = +id;
+  const idx = st.sel.indexOf(n);
+  if (idx >= 0) st.sel.splice(idx, 1);
+  else {
+    if (it.rarity === "Мифический") { toast("Мифические не обмениваются", "Выберите подарки другой редкости", { err: true }); return; }
+    if (st.sel.length >= 3) { toast("Уже выбрано 3 подарка", "Снимите выбор с одного, чтобы выбрать другой", { err: true }); return; }
+    const first = st.sel.length ? giftsFindItem(st.sel[0]) : null;
+    if (first && first.rarity !== it.rarity) { toast("Нужна одна редкость", "Для обмена выберите 3 подарка одной редкости", { err: true }); return; }
+    st.sel.push(n);
+  }
+  const el = Array.from($("#sheet").querySelectorAll(".gitem--mine")).find(x => +x.dataset.item === n);
+  if (el) el.classList.toggle("sel", st.sel.indexOf(n) >= 0);
+  const old = $("#gExBar");
+  if (old) {
+    const t = document.createElement("div"); t.innerHTML = giftsExchangeBarHtml();
+    old.replaceWith(t.firstElementChild);
+  }
+}
+
+async function giftsSend(giftId) {
+  const st = giftsState;
+  if (st.busy) return;
+  const cat = giftsCatalogGift(giftId);
+  if (!cat) return;
+  if (cat.left != null && cat.left <= 0) { toast("Тираж закончился", "Этот подарок больше нельзя отправить", { err: true }); return; }
+  const toEl = $("#gTo");
+  const toName = String(toEl ? toEl.value : st.to || "").trim().replace(/^@/, "");
+  st.to = toName;
+  if (!toName) { toast("Кому подарить?", "Введите юзернейм или нажмите «Себе»", { err: true }); if (toEl) { try { toEl.focus(); } catch {} } return; }
+  const cardEl = Array.from($("#sheet").querySelectorAll(".gitem--catalog")).find(x => x.dataset.gift === giftId) || null;
+  st.busy = true;
+  if (cardEl) cardEl.classList.add("sending");
+  try {
+    const r = await post("/gifts/send", { to: toName, gift: giftId });
+    if (st.data) {
+      if (r.infinite != null) st.data.infinite = !!r.infinite;
+      if (r.coins != null) st.data.coins = r.coins;
+      if (cat.issued != null) cat.issued = +cat.issued + 1;
+      if (cat.left != null) cat.left = Math.max(0, +cat.left - 1);
+      if (r.item && r.item.gift) {
+        const it = r.item;
+        const c2 = (st.data.gifts || []).find(x => x.id === (it.model || it.gift));
+        if (c2) { if (it.num != null && c2.issued != null && +it.num > c2.issued) c2.issued = +it.num; }
+      }
+    }
+    giftsRefreshBalance();
+    if (cardEl) {
+      const g = GiftsUI.normalizeGift(cat);
+      const stock = cardEl.querySelector(".gstock");
+      if (stock) {
+        stock.textContent = GiftsUI.stockText(g);
+        stock.classList.toggle("out", g.left != null && g.left <= 0);
+        stock.classList.toggle("low", g.left != null && g.left > 0 && g.left <= 10);
+      }
+      if (g.left != null && g.left <= 0) cardEl.classList.add("soldout");
+    }
+    const self = toName.toLowerCase() === String(me.username || "").toLowerCase();
+    if (r.message && current && current.type === "user" && String(current.username || "").toLowerCase() === toName.toLowerCase()) {
+      appendMsg(normalize(current, r.message));
+    }
+    reloadChatsSoon();
+    const item = r.item ? GiftsUI.normalizeGift(r.item) : null;
+    toast(self ? "Подарок у вас!" : "Подарок отправлен", item ? `«${item.title}»${item.num > 0 ? " #" + item.num : ""} · ${item.backdropName}` : "Подарок уже в чате", { ms: 3200 });
+    if (self) {
+      // счётчик «Мои подарки» обновляем сразу, не дожидаясь перезагрузки коллекции
+      const cnt = $("#gMineCount");
+      if (cnt) { cnt.textContent = String((+cnt.textContent || 0) + 1); cnt.classList.remove("hidden"); }
+      st.mine = null;
+      // свежий запрос коллекции (последний по счёту выигрывает); при открытой вкладке — перерисуем
+      giftsFetchMine().then(m => { if (m && giftsSheetOpen() && giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true }); });
+    }
+    if (st.data && st.data.gifts) GiftsUI.setCatalog(st.data.gifts);
+  } catch (e) {
+    if (e.status === 402) toast("Не хватает scoins", e.message || "Пополните баланс", { err: true });
+    else if (e.status === 409) toast("Тираж закончился", e.message || "Этот подарок больше нельзя отправить", { err: true });
+    else if (e.status === 404) toast("Пользователь не найден", e.message || "Проверьте юзернейм", { err: true });
+    else toast("Не удалось отправить", e.message || "Попробуйте ещё раз", { err: true });
+  } finally {
+    st.busy = false;
+    if (cardEl) cardEl.classList.remove("sending");
+  }
+}
+
+async function giftsTogglePin(giftId) {
+  const ids = String(me.displayGiftIds || "").split(",").filter(Boolean);
+  let list;
+  if (ids.includes(giftId)) list = ids.filter(x => x !== giftId);
+  else {
+    if (ids.length >= 3) { toast("Можно показать три подарка", "Сначала уберите один из выбранных", { err: true }); return; }
+    list = ids.concat(giftId);
+  }
+  try {
+    const r = await post("/me/display-gifts", { gifts: list });
+    me.displayGiftIds = r.displayGiftIds != null ? r.displayGiftIds : list.join(",");
+    if (r.displayGifts != null) me.displayGifts = r.displayGifts;
+    const own = chats.get(me.username); if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; }
+    renderList();
+    if (current && current.type === "user" && current.username === me.username) { current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; renderHead(); }
+    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+    const prof = $("#profGifts"); if (prof) prof.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+    toast(me.displayGiftIds ? "Подарок у ника" : "Ник без подарков", me.displayGifts ? "У ника: " + me.displayGifts : "Подарки у ника скрыты", { ms: 2600 });
+    if (giftsSheetOpen() && giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true });
+  } catch (e) { toast("Не вышло", e.message || "Попробуйте ещё раз", { err: true }); }
+}
+
+function giftsConfirmSell(it) {
+  const g = GiftsUI.normalizeGift(it);
+  const st = giftsState;
+  const comm = st.mine && st.mine.commission != null ? +st.mine.commission : 20;
+  const payout = it.sellPrice != null ? +it.sellPrice : GiftsUI.sellPrice(g.value, comm);
+  st.tab = "mine";
+  openSheet(`<h3>Продать подарок?</h3>
+    <div class="gconf">
+      <div class="gconf-art" style="--gfrom:${esc(g.bfrom)};--gto:${esc(g.bto)}">${esc(g.emoji)}</div>
+      <div class="gconf-info"><b>${esc(g.title)}${g.num > 0 ? " #" + g.num : ""}</b><span>${esc(g.rarity)} · фон ${esc(g.backdropName)} (${esc(g.backdropRarityText)})</span></div>
+    </div>
+    <p class="note">Стоимость с учётом фона: <b>${GiftsUI.fmtNum(g.value)}</b> scoins. Комиссия сервиса ${comm}% — вы получите <b>${GiftsUI.fmtNum(payout)}</b> scoins. Подарок исчезнет из коллекции; сообщение в чате останется.</p>
+    <div class="gconf-btns">
+      <button type="button" class="gho" id="gSellNo">Отмена</button>
+      <button type="button" class="primary" id="gSellOk">Продать за ${GiftsUI.fmtNum(payout)} scoins</button>
+    </div>`);
+  $("#gSellNo").onclick = () => giftsReopenMine();
+  $("#gSellOk").onclick = async () => {
+    const b = $("#gSellOk"); if (b.disabled) return;
+    b.disabled = true; b.textContent = "Продаём…";
+    try {
+      const r = await post("/gifts/sell", { itemId: +it.id });
+      if (st.data) { if (r.coins != null) st.data.coins = r.coins; if (st.data.infinite == null) st.data.infinite = false; }
+      toast("Подарок продан", `+${GiftsUI.fmtNum(r.payout != null ? r.payout : payout)} scoins · комиссия ${comm}%`, { ms: 3200 });
+      await Promise.all([giftsFetchMine(), giftsSyncMe()]);
+      giftsReopenMine();
+    } catch (e) {
+      toast("Не удалось продать", e.message || "Попробуйте ещё раз", { err: true });
+      if (b) { b.disabled = false; b.textContent = "Продать за " + GiftsUI.fmtNum(payout) + " scoins"; }
+    }
+  };
+}
+function giftsReopenMine() {
+  const st = giftsState;
+  if (!st.data) { openGifts(st.to, { tab: "mine" }); return; }
+  st.tab = "mine"; st.exMode = false; st.sel = [];
+  giftsSheet(giftsShellHtml());
+  giftsBindShell();
+  giftsRefreshBalance();
+  giftsSetTab("mine");
+  if (!st.mine && !st.mineLoading) giftsLoadMine();
+}
+
+async function giftsDoExchange() {
+  const st = giftsState;
+  if (st.busy) return;
+  const items = (st.sel || []).map(id => giftsFindItem(id)).filter(Boolean);
+  if (items.length !== 3) return;
+  const rar = items[0].rarity;
+  if (items.some(it => it.rarity !== rar)) { toast("Нужна одна редкость", "Выберите 3 подарка одной редкости", { err: true }); return; }
+  if (rar === "Мифический") { toast("Мифические не обмениваются", "Выберите подарки другой редкости", { err: true }); return; }
+  st.busy = true;
+  const btn = $("#gExGo"); if (btn) { btn.disabled = true; btn.textContent = "Обмениваем…"; }
+  try {
+    const r = await post("/gifts/exchange", { itemIds: items.map(it => +it.id) });
+    st.busy = false;
+    st.sel = []; st.exMode = false;
+    if (st.data && r.coins != null) st.data.coins = r.coins;
+    const item = r.item || null;
+    // обновляем коллекцию, ник и каталог (тираж/выпущено нового подарка)
+    const [, , freshCoins] = await Promise.all([giftsFetchMine(), giftsSyncMe(), api("/coins").catch(() => null)]);
+    if (freshCoins && st.data) {
+      st.data.coins = freshCoins.coins; st.data.infinite = freshCoins.infinite;
+      if (freshCoins.gifts) { st.data.gifts = freshCoins.gifts; GiftsUI.setCatalog(freshCoins.gifts); }
+    }
+    giftsRefreshBalance();
+    if (giftsSheetOpen()) giftsSetTab("mine");
+    const g = item ? GiftsUI.normalizeGift(item) : null;
+    toast("Обмен прошёл!", g ? `Вы получили «${g.title}»${g.num > 0 ? " #" + g.num : ""} · ${g.backdropName}` : "Новый подарок уже в коллекции", { ms: 3600 });
+    if (item) openResultViewer(item);
+  } catch (e) {
+    st.busy = false;
+    if (btn) { btn.disabled = false; btn.textContent = "Обменять 3 → 1"; }
+    toast("Обмен не удался", e.message || "Попробуйте ещё раз", { err: true });
+  }
+}
+
+function giftsPaneClick(e) {
+  const t = e.target;
+  if (t.closest("[data-gifts-retry]")) { openGifts(giftsState.to, { tab: giftsState.tab }); return; }
+  if (t.closest("[data-mine-retry]")) { giftsState.mineError = null; giftsState.mine = null; giftsRerenderPane(); giftsLoadMine(); return; }
+  if (t.closest("[data-empty-go]")) { giftsSetTab("catalog"); return; }
+  const jb = t.closest("[data-jump]");
+  if (jb) {
+    const r = jb.dataset.jump;
+    const el = Array.from($("#sheet").querySelectorAll(".ggroup")).find(x => x.dataset.r === r);
+    if (el) { try { el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch {} }
+    return;
+  }
+  if (t.closest("[data-ex-toggle]")) { giftsToggleExMode(t.closest("[data-ex-toggle]").dataset.exToggle !== "0"); return; }
+  if (t.closest("[data-ex-cancel]")) { giftsToggleExMode(false); return; }
+  if (t.closest("[data-ex-go]")) { giftsDoExchange(); return; }
+  const g3d = t.closest("[data-view3d]");
+  if (g3d) { e.stopPropagation(); const g = giftsCatalogGift(g3d.dataset.view3d); if (g) openCatalogViewer(g); return; }
+  const g3dMine = t.closest("[data-g3d]");
+  if (g3dMine) { e.stopPropagation(); const it = giftsFindItem(+g3dMine.dataset.g3d); if (it) openMineViewer(it); return; }
+  const pinBtn = t.closest("[data-pin-gift]");
+  if (pinBtn) { e.stopPropagation(); giftsTogglePin(pinBtn.dataset.pinGift); return; }
+  const sellBtn = t.closest("[data-sell]");
+  if (sellBtn) { e.stopPropagation(); const it = giftsFindItem(+sellBtn.dataset.sell); if (it) giftsConfirmSell(it); return; }
+  const selBtn = t.closest("[data-select]");
+  if (selBtn) { e.stopPropagation(); giftsToggleSelect(+selBtn.dataset.select); return; }
+  const mineItem = t.closest(".gitem--mine");
+  if (mineItem) {
+    const itemId = +mineItem.dataset.item;
+    const it = giftsFindItem(itemId);
+    if (!it) return;
+    if (giftsState.exMode) {
+      if (it.rarity === "Мифический") { toast("Мифические не обмениваются", "Выберите подарки другой редкости", { err: true }); return; }
+      giftsToggleSelect(itemId); return;
+    }
+    if (t.closest(".gcard")) openMineViewer(it);
+    return;
+  }
+  const catItem = t.closest(".gitem--catalog");
+  if (catItem) {
+    if (catItem.classList.contains("soldout")) { toast("Тираж закончился", "Этот подарок больше нельзя отправить", { err: true }); return; }
+    giftsSend(catItem.dataset.gift);
+  }
+}
+
+/* ---------------- 3D-просмотр: контекстные действия ---------------- */
+function giftViewerData(it) {
+  const id = it && (it.gift || it.giftId || it.model || it.id);
+  const cat = id ? GiftsUI.giftById(id) : null;
+  if (!cat) return it;
+  const out = Object.assign({}, it);
+  if (out.supply == null && cat.supply != null) out.supply = cat.supply;
+  if (out.issued == null && cat.issued != null) out.issued = cat.issued;
+  if (out.left == null && cat.left != null) out.left = cat.left;
+  return out;
+}
+function giftsViewerFail(e) { toast("Не удалось открыть 3D-просмотр", (e && e.message) || "Попробуйте ещё раз", { err: true }); }
+
+function openGiftMessage(card) {
+  const m = msgs.find(x => x.id === +card.dataset.msg);
+  if (!m) return;
+  const p = GiftsUI.parseGiftText(m.text);
+  if (p.legacy || !p.giftId) return;
+  const to = current && current.type === "user" ? current.username : "";
+  GiftsUI.openViewer(giftViewerData(p), {
+    context: "chat",
+    actions: [
+      { id: "gift", label: "🎁 Подарить такой же", kind: "primary", close: true },
+      { id: "close", label: "Закрыть", kind: "ghost", close: true }
+    ],
+    onAction: (id, g) => { if (id === "gift") openGifts(to, { preselect: g.giftId }); }
+  }).catch(giftsViewerFail);
+}
+
+function openCatalogViewer(g) {
+  const giftId = g.id || g.gift;
+  const gift = Object.assign({}, g, { backdrop: "showcase" });
+  GiftsUI.openViewer(gift, {
+    context: "catalog",
+    actions: [
+      { id: "gift", label: "🎁 Подарить за " + GiftsUI.fmtNum(g.price) + " scoins", kind: "primary", close: true },
+      { id: "close", label: "Закрыть", kind: "ghost", close: true }
+    ],
+    onAction: (id) => { if (id === "gift") giftsSend(giftId); }
+  }).catch(giftsViewerFail);
+}
+
+function openMineViewer(it) {
+  if (!it) return;
+  const pinnedIds = String(me.displayGiftIds || "").split(",").filter(Boolean);
+  const pinned = pinnedIds.includes(it.gift);
+  const st = giftsState;
+  const comm = st.mine && st.mine.commission != null ? +st.mine.commission : 20;
+  const g = GiftsUI.normalizeGift(it);
+  const payout = it.sellPrice != null ? +it.sellPrice : GiftsUI.sellPrice(g.value, comm);
+  GiftsUI.openViewer(giftViewerData(it), {
+    context: "mine",
+    actions: [
+      { id: "pin", label: pinned ? "✓ Снять с ника" : "⭐ У ника", kind: "primary", close: true },
+      { id: "sell", label: "Продать за " + GiftsUI.fmtNum(payout) + " scoins", kind: "danger", close: true },
+      { id: "close", label: "Закрыть", kind: "ghost", close: true }
+    ],
+    onAction: (id) => {
+      if (id === "pin") giftsTogglePin(it.gift);
+      else if (id === "sell") giftsConfirmSell(it);
+    }
+  }).catch(giftsViewerFail);
+}
+
+function openResultViewer(it) {
+  if (!it) return;
+  GiftsUI.openViewer(giftViewerData(it), {
+    context: "result",
+    actions: [{ id: "ok", label: "Отлично", kind: "primary", close: true }],
+    onAction: () => {}
+  }).catch(giftsViewerFail);
+}
+
 function openPromo() {
   openSheet(`<h3>Промокод</h3><p class="note">Код пополняет баланс scoins. Каждый код — один раз на человека.</p>
     <label>Код<input class="field" id="pCode" autocapitalize="characters" spellcheck="false" placeholder="SANDI100"></label>

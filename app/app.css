@@ -83,6 +83,8 @@ label input:focus,.field:focus{border-color:var(--blue)}
 .av-wrap{position:relative;flex:none}
 .av-wrap .on{position:absolute;right:1px;bottom:1px;width:14px;height:14px;border-radius:50%;background:#34D399;border:2.5px solid #12172e}
 .tick{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--green);color:var(--on-green);font-size:10px;font-weight:900;flex:none}
+/* корона владыки мира */
+.tick.lord{background:linear-gradient(135deg,#FFD54A,#FF9A00);color:#3A2400;font-size:11px;width:18px;height:18px;box-shadow:0 2px 8px -2px rgba(255,154,0,.7)}
 
 /* ---------- переписка ---------- */
 #chat{display:none;flex:1;flex-direction:column;min-width:0;position:relative;background:rgba(5,8,22,.35)}

@@ -59,6 +59,10 @@ async function api(path, opts = {}) {
   return data;
 }
 const post = (p, b = {}) => api(p, { method: "POST", body: b });
+// Документы Sandi (открываются в браузере — и в вебе, и в приложениях Android/iPhone).
+const PRIVACY_URL = "https://floxy1397-ux.github.io/sandi-mes/privacy.html";
+const TERMS_URL = "https://floxy1397-ux.github.io/sandi-mes/terms.html";
+function openExternal(url) { if (native?.openUrl) { try { native.openUrl(url); return; } catch {} } window.open(url, "_blank", "noopener"); }
 const del = (p) => api(p, { method: "DELETE" });
 
 // файлы (аватарки, голосовые, кружки) скачиваются с ключом входа и кэшируются
@@ -1067,10 +1071,11 @@ async function openInfo() {
         ${isBot && botCmds.length ? botCmdsHtml(c.bot) : ""}
         ${c.saved ? "" : `<button class="rowbtn" id="ciSearch">🔍 <span>Найти в переписке</span></button>`}
         ${c.saved ? "" : `<button class="rowbtn" id="ciBlock">${c.blocked ? "✅" : "🚫"} <span>${c.blocked ? "Разблокировать" : "Заблокировать"}</span></button>`}
-        ${c.saved ? "" : `<button class="rowbtn danger" id="ciDelete">🗑 <span>Удалить переписку</span></button>`}`);
+        ${c.saved ? "" : `<button class="rowbtn" id="ciReport">🚩 <span>Пожаловаться</span></button>`}${c.saved ? "" : `<button class="rowbtn danger" id="ciDelete">🗑 <span>Удалить переписку</span></button>`}`);
     $("#ciSearch")?.addEventListener("click", () => searchInChat(c));
       $("#ciBlock")?.addEventListener("click", () => toggleBlock(c.username, !c.blocked));
       $("#ciDelete")?.addEventListener("click", () => deleteChatWith(c.username));
+      $("#ciReport")?.addEventListener("click", () => promptSheet("Жалоба на @" + c.username, "Опишите, что нарушает правила Sandi: спам, оскорбления, мошенничество, запрещённый контент. Жалоба уйдёт разработчику.", "", async (v) => { if (v.trim().length < 3) throw new Error("Опишите нарушение (минимум 3 символа)"); await post("/reports", { username: c.username, reason: v.trim() }); toast("Жалоба отправлена", "Спасибо, мы проверим"); }));
   } else if (c.type === "group") {
     try {
       const g = await api(`/groups/${c.id}`);
@@ -1123,6 +1128,9 @@ function openProfile() {
     <button class="rowbtn" id="pCoins">🎁 <span>Подарки и scoins</span></button>
     <button class="rowbtn" id="pPromo">🎟 <span>Ввести промокод на scoins</span></button>
     <button class="rowbtn" id="pSaved">🔖 <span>Избранное</span></button>
+    <button class="rowbtn" id="pPrivacy">🛡 <span>Политика конфиденциальности</span></button>
+    <button class="rowbtn" id="pTerms">📜 <span>Правила использования</span></button>
+    <button class="rowbtn danger" id="pDelete">🗑 <span>Удалить аккаунт</span></button>
     <button class="rowbtn danger" id="pOut">🚪 <span>Выйти из аккаунта</span></button>`);
   fillImages($("#sheet"));
   $("#pAvatar").onclick = avatarEditor;
@@ -1131,6 +1139,9 @@ function openProfile() {
   $("#pSaved").onclick = () => { closeSheet(); openChat(me.username); };
   $("#pCoins").onclick = () => openGifts();
   $("#pPromo").onclick = () => openPromo();
+  $("#pPrivacy").onclick = () => openExternal(PRIVACY_URL);
+  $("#pTerms").onclick = () => openExternal(TERMS_URL);
+  $("#pDelete").onclick = () => promptSheet("Удалить аккаунт?", "Аккаунт, переписка, подарки, боты и созданные вами группы и каналы будут удалены безвозвратно. Введите УДАЛИТЬ для подтверждения.", "", async (v) => { if (v.trim().toUpperCase() !== "УДАЛИТЬ") throw new Error("Введите слово УДАЛИТЬ"); await post("/me/delete", { confirm: "УДАЛИТЬ" }); try { await pushOff(); } catch {} try { native?.setSession?.("", ""); } catch {} try { localStorage.removeItem("token"); } catch {} closeSheet(); closeChat(); chats.clear(); location.reload(); });
   api("/coins").then(c => { const el = $("#pCoins"); if (el) el.innerHTML = `🎁 <span>Подарки · ${c.infinite ? "⭐ ∞ звёзд · ∞" : c.coins} scoins</span>`; }).catch(() => {});
   $("#pOut").onclick = async () => { if (!confirm("Выйти из аккаунта?")) return; await pushOff(); try { await post("/auth/logout"); } catch {} closeSheet(); closeChat(); chats.clear(); sessionExpired(); say(""); };
 }

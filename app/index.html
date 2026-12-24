@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sandi">
 <meta name="format-detection" content="telephone=no">
-<link rel="stylesheet" href="app.css?v=28">
+<link rel="stylesheet" href="app.css?v=29">
 </head>
 <body>
 <div class="glow"><i></i><i></i></div>
@@ -109,8 +109,10 @@
     <div class="pinned hidden" id="pinned"></div>
     <div class="msgs hidden" id="msgs"><div id="msgsInner"></div></div>
     <div class="stickers hidden" id="stickers"></div>
+    <div class="cmds hidden" id="cmdBar"></div>
     <footer class="composer hidden" id="composer">
       <button class="icon cbtn" id="fileBtn" aria-label="Фото, видео или файл">📎</button>
+      <button class="icon cbtn hidden" id="cmdBtn" aria-label="Команды бота">☰</button>
       <div class="cpill"><textarea id="input" rows="1" placeholder="Сообщение"></textarea></div>
       <button class="icon hidden" id="stickerBtn" aria-label="Стикеры">☺</button>
       <button class="icon hidden" id="dictateBtn" aria-label="Набор голосом">🗣</button>
@@ -179,9 +181,9 @@
 <div id="toasts"></div>
 
 <script src="signalr.min.js"></script>
-<script src="app.js?v=28"></script>
-<script src="extra.js?v=28"></script>
-<script src="lang-en.js?v=28"></script>
-<script src="more.js?v=28"></script>
+<script src="app.js?v=29"></script>
+<script src="extra.js?v=29"></script>
+<script src="lang-en.js?v=29"></script>
+<script src="more.js?v=29"></script>
 </body>
 </html>

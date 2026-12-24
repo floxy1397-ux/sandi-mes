@@ -1,0 +1,64 @@
+{
+  "name": "Sandi",
+  "subtitle": "Мессенджер с ИИ-помощником",
+  "description": "Бесплатный мессенджер Sandi для iPhone и iPad: чаты, группы и каналы, ИИ-помощник, ИИ-боты, звонки, истории, подарки и оформление под себя. Приложение-оболочка открывает актуальную версию Sandi с сервера. Установка через AltStore/SideStore бесплатна — приложение подписывается вашим Apple ID (без Apple Developer Program). Ограничения бесплатной подписи: 7 дней, до 3 приложений.",
+  "iconURL": "https://floxy1397-ux.github.io/sandi-mes/stores/icon-512.png",
+  "website": "https://floxy1397-ux.github.io/sandi-mes/",
+  "tintColor": "#3F48CC",
+  "nsfw": false,
+  "featuredApps": [
+    "app.sandi.messenger"
+  ],
+  "apps": [
+    {
+      "name": "Sandi",
+      "bundleIdentifier": "app.sandi.messenger",
+      "developerName": "Sayzz",
+      "subtitle": "Мессенджер с ИИ-помощником",
+      "localizedDescription": "Sandi — бесплатный мессенджер с ИИ-помощником. Внутри: личные чаты, группы, каналы и истории; ИИ-боты, которых можно создать одним описанием (ИИ придумает имя, команды и характер); аудио- и видеозвонки, голосовые сообщения и кружки; подарки и scoins; тёмная и светлая темы, 40 акцентных цветов с автоконтрастом, стекло и снег.\n\nЭто приложение-оболочка для iPhone и iPad: оно открывает актуальную версию Sandi с сервера, поэтому новые функции появляются сразу. Для входа нужен аккаунт Sandi (бесплатная регистрация по почте).\n\nУстановка через AltStore/SideStore бесплатна: приложение подписывается вашим Apple ID. Бесплатная подпись действует 7 дней и обновляется через AltStore/SideStore; одновременно можно держать до 3 приложений. Нужен iOS 17.4+ для AltStore Classic или iOS 15+ для SideStore.\n\nПравила: https://floxy1397-ux.github.io/sandi-mes/terms.html\nКонфиденциальность: https://floxy1397-ux.github.io/sandi-mes/privacy.html",
+      "iconURL": "https://floxy1397-ux.github.io/sandi-mes/stores/icon-512.png",
+      "tintColor": "#3F48CC",
+      "category": "social",
+      "screenshots": [
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-1-chats.png", "width": 1170, "height": 2532 },
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-3-bot-chat.png", "width": 1170, "height": 2532 },
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-2-bots.png", "width": 1170, "height": 2532 },
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-4-commands.png", "width": 1170, "height": 2532 },
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-5-gifts.png", "width": 1170, "height": 2532 },
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-6-colors.png", "width": 1170, "height": 2532 },
+        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-7-red.png", "width": 1170, "height": 2532 }
+      ],
+      "versions": [
+        {
+          "version": "2.1.6",
+          "buildVersion": "8",
+          "date": "2026-12-06",
+          "localizedDescription": "Первый релиз Sandi для iPhone и iPad: чаты, группы, каналы, истории, ИИ-помощник, ИИ-боты, звонки, подарки и оформление. Оболочка загружает актуальную версию Sandi с сервера (сейчас 2.3.1).",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.3.1/Sandi.ipa",
+          "size": 158514,
+          "minOSVersion": "14.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSMicrophoneUsageDescription": "Sandi нужен микрофон для голосовых сообщений, кружков и звонков.",
+          "NSCameraUsageDescription": "Sandi нужна камера для видеозвонков и кружков.",
+          "NSPhotoLibraryUsageDescription": "Sandi нужен доступ к фото, чтобы поставить фото на аватарку."
+        }
+      }
+    }
+  ],
+  "news": [
+    {
+      "title": "Sandi для iPhone и iPad",
+      "identifier": "sandi-ios-2-1-6",
+      "caption": "Мессенджер с ИИ-помощником теперь можно установить через AltStore/SideStore — бесплатно и без Apple Developer Program.",
+      "date": "2026-12-25",
+      "tintColor": "#3F48CC",
+      "notify": false,
+      "url": "https://floxy1397-ux.github.io/sandi-mes/stores.html",
+      "appID": "app.sandi.messenger"
+    }
+  ]
+}

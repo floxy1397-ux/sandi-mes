@@ -70,7 +70,7 @@ function applySnow() {
 
 // ======================= ОФОРМЛЕНИЕ =======================
 const LOOK_DEFAULT = { theme: "dark", c1: "#3F48CC", c2: "#22B14C", glass: 1, anim: true };
-const LOGO_COLORS = ["#3F48CC", "#2563EB", "#1D4ED8", "#0EA5E9", "#06B6D4", "#14B8A6", "#22B14C", "#10B981", "#16A34A", "#84CC16", "#65A30D", "#A3E635", "#FACC15", "#F59E0B", "#F97316", "#FB923C", "#EF4444", "#DC2626", "#F43F5E", "#DB2777", "#EC4899", "#F472B6", "#A855F7", "#9333EA", "#7C3AED", "#6366F1", "#4F46E5", "#818CF8", "#64748B", "#475569", "#0F766E", "#0D9488", "#B45309", "#7E22CE", "#BE123C", "#1E40AF"];
+const LOGO_COLORS = ["#3F48CC", "#2563EB", "#1D4ED8", "#0EA5E9", "#06B6D4", "#14B8A6", "#22B14C", "#10B981", "#16A34A", "#84CC16", "#65A30D", "#A3E635", "#FACC15", "#F59E0B", "#F97316", "#FB923C", "#EF4444", "#DC2626", "#F43F5E", "#DB2777", "#EC4899", "#F472B6", "#A855F7", "#9333EA", "#7C3AED", "#6366F1", "#4F46E5", "#818CF8", "#64748B", "#475569", "#0F766E", "#0D9488", "#B45309", "#7E22CE", "#BE123C", "#1E40AF", "#FF0000", "#8B0000", "#FFFFFF", "#000000"];
 function look() {
   let l = {}; try { l = JSON.parse(store.get("look") || "{}"); } catch {}
   return { ...LOOK_DEFAULT, ...l };
@@ -78,11 +78,47 @@ function look() {
 function saveLook(l) { store.set("look", JSON.stringify(l)); applyLook(); }
 function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 function lighten(hex, k) { const n = parseInt(hex.slice(1), 16); const f = (x) => Math.round(x + (255 - x) * k); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
+// Яркость и контраст: белый/чёрный акценты не должны делать текст нечитаемым.
+function relLum(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+}
+function mixHex(hex, other, k) {
+  const n = parseInt(hex.slice(1), 16), o = parseInt(other.slice(1), 16);
+  const m = (a, b) => Math.round(a + (b - a) * k);
+  return "#" + [m(n >> 16, o >> 16), m((n >> 8) & 255, (o >> 8) & 255), m(n & 255, o & 255)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function ensureLum(hex, minL, maxL) {
+  let c = hex, l = relLum(c), i = 0;
+  while (l < minL && i < 24) { c = mixHex(c, "#FFFFFF", 0.12); l = relLum(c); i++; }
+  i = 0;
+  while (l > maxL && i < 24) { c = mixHex(c, "#000000", 0.12); l = relLum(c); i++; }
+  return c;
+}
+function accentColors(c1, c2) {
+  const l1 = relLum(c1), l2 = relLum(c2);
+  const extreme = Math.abs(l1 - l2) > 0.55;
+  const darkText = extreme ? (l1 + l2) > 0.8 : Math.min(l1, l2) >= 0.30;
+  let g1 = c1, g2 = c2;
+  if (darkText) { g1 = ensureLum(c1, 0.22, 1); g2 = ensureLum(c2, 0.22, 1); }
+  else { g1 = ensureLum(c1, 0, 0.45); g2 = ensureLum(c2, 0, 0.45); }
+  return {
+    g1, g2,
+    onAccent: darkText ? "#101630" : "#ffffff",
+    onGreen: relLum(c2) > 0.45 ? "#101630" : "#ffffff",
+    onBlue: relLum(c1) > 0.45 ? "#101630" : "#ffffff",
+    shadow: extreme ? (darkText ? "0 1px 0 rgba(255,255,255,.5)" : "0 1px 2px rgba(0,0,0,.55)") : "none",
+  };
+}
 function applyLook() {
   const l = look(), r = document.documentElement.style;
+  const ac = accentColors(l.c1, l.c2);
   r.setProperty("--blue", l.c1); r.setProperty("--green", l.c2);
   r.setProperty("--blueL", lighten(l.c1, 0.45)); r.setProperty("--greenL", lighten(l.c2, 0.35));
-  r.setProperty("--grad", `linear-gradient(110deg,${l.c1},${l.c2})`);
+  r.setProperty("--grad", `linear-gradient(110deg,${ac.g1},${ac.g2})`);
+  r.setProperty("--onaccent", ac.onAccent); r.setProperty("--on-green", ac.onGreen); r.setProperty("--on-blue", ac.onBlue);
+  r.setProperty("--accent-shadow", ac.shadow);
   const g = Math.max(0.3, Math.min(2, +l.glass || 1));
   const light = l.theme === "light";
   r.setProperty("--panel", light ? `rgba(20,30,70,${0.05 * g})` : `rgba(255,255,255,${0.05 * g})`);
@@ -111,7 +147,7 @@ function applyLook() {
   html.light .day{background:rgba(20,30,70,.08)}
   html.light .b.post{background:#ffffff;border-color:rgba(20,30,70,.16);color:#141A33}
 html.light .pinned{background:#fff}
-  html.light .b a{color:#1d4ed8}html.light .b.me a{color:#fff}
+  html.light .b a{color:#1d4ed8}html.light .b.me a{color:var(--onaccent)}
   /* светлая тема: панели, которые были жёстко тёмными, тоже светлеют — иначе текст не читается */
   html.light .menu,html.light .toast{background:#fff;color:var(--text);border-color:rgba(20,30,70,.12);box-shadow:0 14px 34px -12px rgba(20,30,70,.35)}
   html.light .toast .tx span{color:var(--muted)}
@@ -120,13 +156,13 @@ html.light .pinned{background:#fff}
   html.light .story .ring.seen,html.light .story .ring.empty{background:rgba(20,30,70,.16)}
   html.light .story .plus{background:rgba(20,30,70,.08)}
   html.light .tabs button{color:var(--text)}
-  html.light .b.me{color:#fff}
+  html.light .b.me{color:var(--onaccent)}
   html.light .switch input{background:#c3c9dc}
   html.light .auth-card{background:rgba(255,255,255,.8)}
   html.light .item:active,html.light .item.sel{background:${hexA("#3F48CC", .14)}}
   @media (min-width:760px){html.light #side{background:rgba(255,255,255,.45)}}
   .swatches{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
-  .swatches button{width:30px;height:30px;border-radius:50%;border:2px solid transparent}
+  .swatches button{width:30px;height:30px;border-radius:50%;border:2px solid rgba(128,128,128,.35)}
   .swatches button.on{border-color:var(--text);box-shadow:0 0 0 2px var(--bg) inset}
   .range{width:100%;accent-color:var(--green);margin:8px 0}
   .mem{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -134,7 +170,7 @@ html.light .pinned{background:#fff}
   .mem .ghost{padding:6px 10px;font-size:13px}
   .sheet textarea.field{resize:vertical;min-height:70px;font:inherit}
   .seg{display:flex;gap:8px;margin:8px 0}.seg button{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
-  .seg button.on{background:var(--grad);color:#fff;border-color:transparent}
+  .seg button.on{background:var(--grad);color:var(--onaccent);text-shadow:var(--accent-shadow);border-color:transparent}
   .lbl{display:block;color:var(--muted);font-size:13px;margin:14px 2px 0}`;
   document.head.appendChild(s);
 })();

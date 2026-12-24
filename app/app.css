@@ -20,13 +20,13 @@ input,textarea{outline:none}
 .view{position:fixed;inset:0;z-index:1}
 
 /* ---------- кнопки и поля ---------- */
-.primary{background:var(--grad);color:#fff;font-weight:600;border-radius:14px;padding:13px 18px;width:100%;box-shadow:0 8px 24px -10px rgba(34,177,76,.7);transition:transform .15s,opacity .2s}
+.primary{background:var(--grad);color:var(--onaccent);text-shadow:var(--accent-shadow);font-weight:600;border-radius:14px;padding:13px 18px;width:100%;box-shadow:0 8px 24px -10px rgba(34,177,76,.7);transition:transform .15s,opacity .2s}
 .primary:active{transform:scale(.98)}
 .primary:disabled{opacity:.55}
 .ghost{border:1px solid var(--line);border-radius:12px;padding:8px 14px;background:var(--panel)}
 .icon{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-size:22px;color:var(--text);flex:none;transition:background .2s}
 .icon:active{background:var(--panel2)}
-.round{width:46px;height:46px;border-radius:50%;background:var(--grad);display:grid;place-items:center;font-size:20px;flex:none;color:#fff;box-shadow:0 6px 18px -8px rgba(34,177,76,.8);transition:transform .15s}
+.round{width:46px;height:46px;border-radius:50%;background:var(--grad);display:grid;place-items:center;font-size:20px;flex:none;color:var(--onaccent);box-shadow:0 6px 18px -8px rgba(34,177,76,.8);transition:transform .15s}
 .round:active{transform:scale(.92)}
 label{display:block;color:var(--muted);font-size:14px;margin:12px 0 0}
 label input,.field{display:block;width:100%;margin-top:6px;background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--text);transition:border-color .2s}
@@ -70,19 +70,19 @@ label input:focus,.field:focus{border-color:var(--blue)}
 .item .p{display:block;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .item .r{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none}
 .item .time{color:var(--muted);font-size:12px}
-.badge{background:var(--green);color:#fff;font-size:12px;font-weight:700;border-radius:10px;min-width:20px;height:20px;padding:0 6px;display:grid;place-items:center}
-.badge.muted{background:#55607e}
+.badge{background:var(--green);color:var(--on-green);font-size:12px;font-weight:700;border-radius:10px;min-width:20px;height:20px;padding:0 6px;display:grid;place-items:center}
+.badge.muted{background:#55607e;color:#fff}
 .sect{color:var(--muted);font-size:13px;padding:12px 12px 4px;text-transform:uppercase;letter-spacing:1px}
 .fab{position:static;flex:none;width:34px;height:34px;border-radius:50%;font-size:15px;display:grid;place-items:center;color:var(--text);background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 8px 22px -14px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.18);transition:transform .2s var(--spring),background .2s;margin-right:2px}
 .fab:active{transform:scale(.92)}
 
 /* аватарки */
-.av{position:relative;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff;font-weight:700;overflow:hidden;background:var(--grad)}
+.av{position:relative;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--onaccent);font-weight:700;overflow:hidden;background:var(--grad)}
 .av img{width:100%;height:100%;object-fit:cover}
 .av .on{position:absolute;right:1px;bottom:1px;width:13px;height:13px;border-radius:50%;background:#34D399;border:2px solid var(--bg)}
 .av-wrap{position:relative;flex:none}
 .av-wrap .on{position:absolute;right:1px;bottom:1px;width:14px;height:14px;border-radius:50%;background:#34D399;border:2.5px solid #12172e}
-.tick{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--green);color:#fff;font-size:10px;font-weight:900;flex:none}
+.tick{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--green);color:var(--on-green);font-size:10px;font-weight:900;flex:none}
 
 /* ---------- переписка ---------- */
 #chat{display:none;flex:1;flex-direction:column;min-width:0;position:relative;background:rgba(5,8,22,.35)}
@@ -103,7 +103,7 @@ body.in-chat #side{display:none}
 #msgsInner{display:flex;flex-direction:column;gap:4px;max-width:820px;margin:0 auto}
 .day{align-self:center;background:rgba(0,0,0,.32);color:var(--muted);font-size:12px;border-radius:10px;padding:3px 10px;margin:8px 0}
 .b{max-width:min(82%,520px);padding:7px 12px 6px;border-radius:18px;background:var(--theirs);align-self:flex-start;word-wrap:break-word;white-space:pre-wrap;animation:pop .22s ease;position:relative}
-.b.me{align-self:flex-end;background:var(--grad);border-bottom-right-radius:6px}
+.b.me{align-self:flex-end;background:var(--grad);border-bottom-right-radius:6px;color:var(--onaccent);text-shadow:var(--accent-shadow)}
 .b:not(.me){border-bottom-left-radius:6px}
 .b .from{font-size:13px;font-weight:700;color:var(--greenL);margin-bottom:2px}
 .b .meta{float:right;font-size:11px;color:rgba(255,255,255,.62);margin:6px 0 -2px 10px;white-space:nowrap}
@@ -111,15 +111,15 @@ body.in-chat #side{display:none}
 .b.sticker .meta{float:none;display:block;text-align:right;font-size:11px}
 .b.post{max-width:min(92%,620px);background:rgba(255,255,255,.08);border-radius:18px}
 .b a{color:#bfe9ff}
-.b.me a{color:#fff;text-decoration:underline}
+.b.me a{color:var(--onaccent);text-decoration:underline}
 .reacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;clear:both}
 .reacts button{background:rgba(63,72,204,.45);border:1px solid rgba(139,147,255,.5);border-radius:14px;padding:2px 9px;font-size:14px}
-.reacts button.mine{background:var(--green);border-color:var(--greenL)}
+.reacts button.mine{background:var(--green);border-color:var(--greenL);color:var(--on-green)}
 .post-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--muted);clear:both}
 .post-foot .cm{color:var(--greenL);font-size:13px}
 .voice{display:flex;align-items:center;gap:10px;min-width:210px}
 .voice .play{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.22);display:grid;place-items:center;font-size:16px;flex:none}
-.b:not(.me) .voice .play{background:var(--grad)}
+.b:not(.me) .voice .play{background:var(--grad);color:var(--onaccent)}
 .voice .bar{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}
 .voice .bar i{display:block;height:100%;width:0;background:#fff}
 .voice .dur{font-size:12px;opacity:.8;min-width:34px}
@@ -157,7 +157,7 @@ body.in-chat #side{display:none}
 .sheet .note{color:var(--muted);font-size:14px;margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chips button{padding:6px 12px;border-radius:14px;background:var(--panel2);border:1px solid var(--line)}
-.chips button.on{background:var(--grad);border-color:transparent}
+.chips button.on{background:var(--grad);border-color:transparent;color:var(--onaccent);text-shadow:var(--accent-shadow)}
 .emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:10px}
 .emoji-grid button{font-size:26px;height:44px;border-radius:10px}
 .emoji-grid button.on{background:var(--panel2);outline:2px solid var(--greenL)}
@@ -172,9 +172,9 @@ body.in-chat #side{display:none}
 .inline-send input{flex:1}
 .switch{display:flex;align-items:center;justify-content:space-between;padding:12px 2px;border-bottom:1px solid var(--line)}
 .switch input{width:46px;height:26px;appearance:none;-webkit-appearance:none;background:#3a4262;border-radius:13px;position:relative;transition:background .2s;flex:none}
-.switch input::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
+.switch input::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .2s}
 .switch input:checked{background:var(--green)}
-.switch input:checked::after{left:23px}
+.switch input:checked::after{left:23px;background:var(--on-green)}
 .menu{position:fixed;z-index:45;min-width:220px;background:#1A1F36;border:1px solid var(--line);border-radius:16px;padding:6px;box-shadow:0 18px 40px -12px rgba(0,0,0,.9);animation:pop .16s ease}
 .menu button{display:flex;gap:10px;width:100%;padding:11px 12px;border-radius:10px;text-align:left}
 .menu button:active{background:var(--panel2)}
@@ -354,7 +354,7 @@ html.ios .list,html.ios .side-head,html.ios .chat-head{-webkit-user-select:none;
 /* светлая тема: входящие сообщения белые, а не серые */
 html.light{--theirs:#ffffff}
 html.light .b:not(.me){box-shadow:0 1px 3px rgba(20,30,70,.14)}
-html.light .b.me{color:#fff}
+html.light .b.me{color:var(--onaccent)}
 /* свайп-закрытие окон: плавно тянется за пальцем */
 .sheet.dragging{transition:none}
 /* ---------- светлая тема: фон чата белый, сообщения с обводкой ---------- */
@@ -362,11 +362,12 @@ html.light #chat{background:rgba(255,255,255,.78)}
 html.light .msgs,html.light #msgs{background-color:#ffffff}
 /* обводка сообщений: видно границы на любых обоях */
 .b{border:1px solid rgba(255,255,255,.16);box-shadow:0 1px 2px rgba(0,0,0,.10)}
-.b.me{border-color:rgba(255,255,255,.28)}
+.b.me{border-color:rgba(255,255,255,.28)}.b.me .meta{color:var(--onaccent);opacity:.72}
 html.light .b:not(.me){background:#ffffff;border-color:rgba(20,30,70,.16);color:var(--text)}
 html.light .b.me{border-color:rgba(255,255,255,.4)}
 /* текст в сообщениях читаемый при любом фоне */
 .b,.b .t{text-shadow:0 0 1px rgba(0,0,0,.001)}
+.b.me,.b.me .t{text-shadow:var(--accent-shadow)}
 html.light .b:not(.me),html.light .b:not(.me) .t{color:#141A33}
 /* ---------- посты канала и закреплённое: плотный фон, чтобы были читаемы на любых обоях ---------- */
 .b.post{background:rgba(18,24,46,.94)}
@@ -649,7 +650,7 @@ html.light .b:not(.me){background:#fff;border-color:rgba(20,30,70,.16);color:#14
 .b:not(.me) .meta,.b:not(.me) .from{color:rgba(255,255,255,.62)}
 html.light .b:not(.me) .meta,html.light .b:not(.me) .from{color:#5A6386}
 /* мои сообщения — градиент непрозрачный, текст всегда белый */
-.b.me{color:#fff}
+.b.me{color:var(--onaccent)}
 /* посты канала — полностью плотный фон */
 .b.post{background:#141A33 !important}
 html.light .b.post{background:#ffffff !important;color:#141A33}
@@ -723,7 +724,7 @@ html.light .composer .icon.cbtn{background:rgba(255,255,255,.82);color:#141A33;b
 }
 .composer .round.cbtn-send.send-ready{background:var(--grad);border-color:transparent;transform:scale(1.04)}
 html.light .composer .round.cbtn-send{background:rgba(255,255,255,.86);color:#141A33;border-color:rgba(20,30,70,.14)}
-html.light .composer .round.cbtn-send.send-ready{color:#fff}
+html.light .composer .round.cbtn-send.send-ready{color:var(--onaccent)}
 .composer .round.cbtn-send:active{transform:scale(.92)}
 
 /* окно чатов — стеклянная подложка под списком */
@@ -776,3 +777,76 @@ html.kb-open .sheet{backdrop-filter:none !important;-webkit-backdrop-filter:none
 #chat{position:relative}
 #snowCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
 .chat-head,.composer,.recbar,.subbar,.stickers,#pinned{position:relative;z-index:6}
+
+/* ==================================================================
+   ИИ-боты: «Мои боты», команды в чате, пометки «бот»
+   ================================================================== */
+/* компактная кнопка-«призрак» (боты, подарки, истории) */
+.gho{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);color:var(--text);font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;transition:background .2s,transform .15s}
+.gho:active{transform:scale(.96)}
+.gho:disabled{opacity:.55;transform:none}
+html.light .gho{background:#fff;border-color:rgba(20,30,70,.14)}
+.gho.danger{color:var(--danger)}
+.gho.acc{background:var(--grad);color:var(--onaccent);border-color:transparent;text-shadow:var(--accent-shadow);box-shadow:0 10px 24px -14px rgba(34,177,76,.8)}
+/* в светлой теме акцентная и «опасная» кнопки сохраняют контраст (перекрываем html.light .gho) */
+html.light .gho.acc{background:var(--grad);color:var(--onaccent);border-color:transparent;text-shadow:var(--accent-shadow)}
+html.light .gho.danger{color:#C81E3A}
+/* карточки ботов */
+.bot-card,.bot-created{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px;margin-top:12px}
+html.light .bot-card,html.light .bot-created{background:rgba(255,255,255,.74);border-color:rgba(20,30,70,.12)}
+.bot-card h4{font-size:15px;margin:0 0 2px}
+.bot-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.bot-head .av-wrap{flex:none;display:inline-block}
+.bot-meta{flex:1;min-width:0}
+.bot-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.bot-title{font-size:14px;font-weight:600;margin-top:2px;overflow-wrap:anywhere}
+.bot-meta .note{margin-top:2px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.bot-head-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 2px 0}
+.bot-head-row h4{font-size:16px;margin:0}
+/* пометка «бот» */
+.bot-tag{display:inline-flex;align-items:center;flex:none;font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;padding:1px 6px;border-radius:8px;background:rgba(63,72,204,.24);color:var(--blueL);border:1px solid rgba(139,147,255,.35);line-height:1.45;white-space:nowrap;vertical-align:middle}
+html.light .bot-tag{background:rgba(63,72,204,.1);color:#2F38A8;border-color:rgba(63,72,204,.24)}
+.bot-tag.ai{background:rgba(34,177,76,.22);color:var(--greenL);border-color:rgba(74,222,128,.36)}
+html.light .bot-tag.ai{background:rgba(34,177,76,.12);color:#15803D;border-color:rgba(34,177,76,.28)}
+/* команды: чипы в карточке и в «О боте» */
+.bot-cmds{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.cmd-chip{display:inline-flex;align-items:baseline;gap:6px;max-width:100%;padding:4px 9px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+html.light .cmd-chip{background:#fff;border-color:rgba(20,30,70,.12)}
+.cmd-chip code{font:600 12.5px/1.35 ui-monospace,Consolas,"Courier New",monospace;color:var(--text);flex:none}
+/* кнопки в карточке */
+.bot-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.bot-actions .gho{flex:1 1 auto;font-size:13.5px;padding:9px 10px}
+.bot-actions .gho.acc{flex:1 1 100%}
+/* токен: компактно, по кнопке */
+.bot-token-row{margin-top:8px}
+.link-btn{font-size:12.5px;color:var(--muted);text-decoration:underline;text-underline-offset:2px;padding:3px 2px;border-radius:6px}
+.link-btn:hover,.link-btn:active{color:var(--text)}
+.bot-tokenbox{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:12px}
+html.light .bot-tokenbox{background:#fff;border-color:rgba(20,30,70,.12)}
+.bot-tokenbox code{flex:1;min-width:0;font:12px/1.4 ui-monospace,Consolas,"Courier New",monospace;word-break:break-all;color:var(--text)}
+.bot-tokenbox .gho{padding:7px 10px;font-size:12.5px;flex:none}
+/* поля в два столбца */
+.brow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.brow label{margin-top:10px;min-width:0}
+@media(max-width:430px){.brow{grid-template-columns:1fr}}
+/* панель команд над полем ввода */
+.cmds{position:relative;z-index:6;background:rgba(13,17,35,.92);border-top:1px solid var(--line);padding:8px 10px 4px;backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%)}
+html.light .cmds{background:rgba(255,255,255,.94);border-top-color:rgba(20,30,70,.12)}
+.cmds-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 6px 6px;font-size:12.5px;color:var(--muted);min-height:26px}
+.cmds-head b{color:var(--text);font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmds-head .note{margin:0;font-size:11.5px;flex:none}
+.cmds-x{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--muted);font-size:12px;flex:none}
+.cmds-x:active{background:var(--panel2)}
+.cmds-list{display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+.cmd-item{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;padding:8px 10px;border-radius:12px;background:var(--panel);border:1px solid transparent;color:var(--text);transition:background .15s,border-color .15s}
+html.light .cmd-item{background:#fff;border-color:rgba(20,30,70,.08)}
+.cmd-item:active,.cmd-item.sel{background:var(--panel2);border-color:var(--line)}
+html.light .cmd-item:active,html.light .cmd-item.sel{background:rgba(63,72,204,.08);border-color:rgba(63,72,204,.25)}
+.cmd-item code{flex:none;font:600 13px/1.4 ui-monospace,Consolas,"Courier New",monospace;color:var(--blueL)}
+html.light .cmd-item code{color:#2F38A8}
+.cmd-item span{flex:1;min-width:0;font-size:13px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+/* название чата + пометка «бот»: имя укорачивается, пометка остаётся */
+.item .t .ttl{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .t .bot-tag{flex:none;overflow:visible;text-overflow:clip}
+.who-text b .ttl{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who-text b .bot-tag{flex:none;overflow:visible}

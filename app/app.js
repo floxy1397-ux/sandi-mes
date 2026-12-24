@@ -71,7 +71,7 @@ function mediaUrl(id) {
 
 // ---------------- общее состояние ----------------
 let me = null;             // {username, email, avatar, hasPassword}
-let badges = { developers: [], managers: [], channels: [] };
+let badges = { developers: [], managers: [], channels: [], owner: "" };
 const chats = new Map();   // ключ → чат: "name" (личный), "#g1" (группа), "#c1" (канал)
 let current = null;        // открытый чат
 let msgs = [];             // сообщения открытого чата
@@ -113,8 +113,12 @@ function fillImages(root = document) {
 const tick = (tip) => `<span class="tick" title="${esc(tip)}">✓</span>`;
 function badgeFor(c) {
   if (c.type === "channel" && badges.channels.includes(c.id)) return tick("Официальный канал");
-  if (c.type === "user" && !c.saved && badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase())) return tick("Официальный аккаунт разработчика");
-  if (c.type === "user" && !c.saved && (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase())) return tick("Менеджер Sandi");
+  if (c.type === "user" && !c.saved) {
+    const u = String(c.username || "").toLowerCase();
+    if (badges.owner && u === String(badges.owner).toLowerCase()) return `<span class="tick lord" title="Владыка мира">👑</span>`;
+    if (badges.developers.some(d => d.toLowerCase() === u)) return tick("Официальный аккаунт разработчика");
+    if ((badges.managers || []).some(d => d.toLowerCase() === u)) return tick("Менеджер Sandi");
+  }
   return "";
 }
 function parseDate(s) { return s ? new Date(s) : null; }
@@ -1054,6 +1058,7 @@ async function openInfo() {
     const botCmds = isBot ? botCommandsOf(c.bot) : [];
     const about = c.saved ? "Заметки и сохранённые сообщения. Видите только вы."
       : isBot ? esc((c.bot?.description || "").trim() || "бот · отвечает в чате")
+      : badges.owner && badges.owner.toLowerCase() === String(c.username || "").toLowerCase() ? "👑 Владыка мира · ⭐ ∞ звёзд"
       : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi"
       : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера"
       : esc(lastSeenText(c.online, c.lastSeen));
@@ -1111,7 +1116,7 @@ async function openComments(postId) {
 }
 
 function openProfile() {
-  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badges.developers.some(d => d.toLowerCase() === me.username.toLowerCase()) ? tick("Официальный аккаунт разработчика") : ""}</h3><p class="note">${esc(me.email)}</p></div>
+  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${badges.owner && badges.owner.toLowerCase() === me.username.toLowerCase() ? `<p class="note" style="margin:6px 0 0">👑 Владыка мира · ⭐ ∞ звёзд</p>` : ""}</div>
     <button class="rowbtn" id="pAvatar">🎨 <span>Сменить аватарку</span></button>
     <button class="rowbtn" id="pName">✏ <span>Сменить юзернейм</span></button>
     <button class="rowbtn" id="pPass">🔒 <span>${me.hasPassword ? "Сменить пароль" : "Задать пароль"}</span></button>
@@ -1126,7 +1131,7 @@ function openProfile() {
   $("#pSaved").onclick = () => { closeSheet(); openChat(me.username); };
   $("#pCoins").onclick = () => openGifts();
   $("#pPromo").onclick = () => openPromo();
-  api("/coins").then(c => { const el = $("#pCoins"); if (el) el.innerHTML = `🎁 <span>Подарки · ${c.coins} scoins</span>`; }).catch(() => {});
+  api("/coins").then(c => { const el = $("#pCoins"); if (el) el.innerHTML = `🎁 <span>Подарки · ${c.infinite ? "⭐ ∞ звёзд · ∞" : c.coins} scoins</span>`; }).catch(() => {});
   $("#pOut").onclick = async () => { if (!confirm("Выйти из аккаунта?")) return; await pushOff(); try { await post("/auth/logout"); } catch {} closeSheet(); closeChat(); chats.clear(); sessionExpired(); say(""); };
 }
 function promptSheet(title, note, value, onOk, type = "text") {
@@ -1750,7 +1755,7 @@ async function openGifts(to) {
   const target = to || (current?.type === "user" ? current.username : "");
   let data;
   try { data = await api("/coins"); } catch (e) { return toast("Не удалось открыть подарки", e.message, { err: true }); }
-  openSheet(`<h3>Подарки</h3><p class="note" style="margin-top:-6px">Ваш баланс: <b>${data.coins}</b> scoins</p>
+  openSheet(`<h3>Подарки</h3><p class="note" style="margin-top:-6px">${data.infinite ? "⭐ ∞ звёзд · <b>∞</b> scoins" : "Ваш баланс: <b>" + data.coins + "</b> scoins"}</p>
     <label>Кому подарить<input class="field" id="gTo" placeholder="юзернейм" value="${esc(target)}" autocapitalize="off" spellcheck="false"></label>
     <div class="row" style="display:flex;gap:8px;margin:-4px 0 8px"><button class="gho" id="gSelf">🎁 Себе</button><span class="note" style="align-self:center">подарок останется у вас и появится в «Избранном»</span></div>
     <div id="gMine"><p class="note">Загружаю мои подарки…</p></div>
@@ -1809,7 +1814,7 @@ async function openGifts(to) {
     try {
       const r = await post("/gifts/send", { to: toName, gift: btn.dataset.gift });
       const self = toName.toLowerCase() === me.username.toLowerCase();
-      $("#gMsg").textContent = (self ? "Подарок у вас! Осталось " : "Отправлено! Осталось ") + r.coins + " scoins";
+      $("#gMsg").textContent = (self ? "Подарок у вас! Осталось " : "Отправлено! Осталось ") + (r.infinite ? "∞" : r.coins) + " scoins";
       if (current?.type === "user" && current.username.toLowerCase() === toName.toLowerCase()) appendMsg(normalize(current, r.message));
     } catch (e) { $("#gMsg").textContent = e.message; }
   });

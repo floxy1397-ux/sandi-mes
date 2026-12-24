@@ -294,6 +294,7 @@ async function loadChats() {
   const upsert = (key, data) => { seen.add(key); const old = chats.get(key) || {}; chats.set(key, Object.assign(old, data, { key })); };
   for (const c of people || []) upsert(c.username, {
     type: "user", username: c.username, title: c.username, avatar: c.avatar, online: c.online, lastSeen: c.lastSeen, gifts: c.displayGifts || "",
+    isBot: !!c.isBot,
     saved: c.username.toLowerCase() === me.username.toLowerCase(), lastAt: c.lastAt,
     preview: preview(c.lastKind, c.lastText, c.lastFromMe && c.username.toLowerCase() !== me.username.toLowerCase()),
     unread: current?.key === c.username && !document.hidden ? 0 : c.unread });
@@ -325,7 +326,7 @@ function itemHtml(c, extra = "") {
   const unread = c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread > 99 ? "99+" : c.unread}</span>` : "";
   return `<button class="item${current?.key === c.key ? " sel" : ""}" data-key="${esc(c.key)}">
     ${avatarHtml(c.avatar, c.title, 52, c.type === "user" && !c.saved && c.online)}
-    <span class="mid"><span class="t"><span>${esc(c.title)}</span>${badgeFor(c)}${c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : ""}</span><span class="p">${esc(extra || c.preview || "")}</span></span>
+    <span class="mid"><span class="t"><span class="ttl">${esc(c.title)}</span>${c.isBot ? `<span class="bot-tag">бот</span>` : ""}${badgeFor(c)}${c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : ""}</span><span class="p">${esc(extra || c.preview || "")}</span></span>
     <span class="r"><span class="time">${timeOf(c.lastAt)}</span>${unread}</span></button>`;
 }
 function renderList() {
@@ -403,6 +404,7 @@ async function openChat(key, fromHistory) {
   if (!c) { await loadChats().catch(() => {}); c = chats.get(key); if (!c) return; }
   const seq = ++openSeq;
   current = c; msgs = []; noMore = false; channelInfo = null;
+  hideCmdBar();
   removeNotifications(key);
   document.body.classList.add("in-chat");
   if (!fromHistory && !history.state?.chat) history.pushState({ chat: key }, "");
@@ -420,10 +422,17 @@ async function openChat(key, fromHistory) {
     renderMsgs(true);
     markRead();
     if (c.type === "user" && !c.saved) api("/users/" + encodeURIComponent(c.username)).then(p => { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; renderHead(); }).catch(() => {});
+    // бот ли собеседник: публичная инфа (описание, команды) — один раз, с кэшем
+    if (c.type === "user" && !c.saved) lookupBot(c.username).then(b => {
+      if (seq !== openSeq || current !== c) return;
+      c.bot = b; c.isBot = !!b;
+      renderHead(); updateComposer();
+    });
   } catch (e) { errToast(e); }
 }
 function closeChat() {
   current = null; document.body.classList.remove("in-chat");
+  hideCmdBar(); updateBotUi();
   $("#emptyChat").classList.remove("hidden");
   ["#chatHead", "#msgs", "#composer", "#subbar", "#recbar", "#stickers", "#pinned"].forEach(s => $(s).classList.add("hidden"));
   renderList();
@@ -433,16 +442,18 @@ $("#backBtn").onclick = () => history.state?.chat ? history.back() : closeChat()
 
 function renderHead() {
   const c = current; if (!c) return;
+  const isBot = c.type === "user" && !c.saved && (!!c.isBot || !!c.bot);
   $("#chatAv").outerHTML = `<span class="av" id="chatAv"></span>`;
   $("#chatAv").outerHTML = avatarHtml(c.avatar, c.title, 42).replace('<span class="av-wrap">', '<span class="av-wrap" id="chatAv">');
   fillImages($("#chatHead"));
-  $("#chatTitle").innerHTML = esc(c.title) + badgeFor(c) + (c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "");
+  $("#chatTitle").innerHTML = `<span class="ttl">${esc(c.title)}</span>` + (isBot ? ` <span class="bot-tag">бот</span>` : "") + badgeFor(c) + (c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "");
   const st = $("#chatStatus"); st.classList.remove("online");
   if (c.saved) st.textContent = "заметки — видите только вы";
   else if (c.type === "group") st.textContent = `${c.members || ""} участников`.trim();
   else if (c.type === "channel") st.textContent = `${channelInfo?.subscribers ?? c.subscribers ?? ""} подписчиков` + (channelInfo?.username ? " · @" + channelInfo.username : " · частный канал");
+  else if (isBot) { const d = (c.bot?.description || "").trim(); st.textContent = d || "бот · отвечает в чате"; }
   else { st.textContent = lastSeenText(c.online, c.lastSeen); st.classList.toggle("online", !!c.online); }
-  const person = c.type === "user" && !c.saved;
+  const person = c.type === "user" && !c.saved && !isBot;
   $("#audioCallBtn").classList.toggle("hidden", !person);
   $("#videoCallBtn").classList.toggle("hidden", !person);
 }
@@ -461,6 +472,7 @@ function updateComposer() {
   $("#subbar").classList.toggle("hidden", canWrite);
   if (!canWrite) $("#subBtn").textContent = c.role ? (c.muted ? "🔔 Включить уведомления" : "🔕 Выключить уведомления") : "Подписаться";
   updateSendIcon();
+  updateBotUi();
 }
 $("#subBtn").onclick = async () => {
   const c = current;
@@ -686,15 +698,29 @@ function reactionPicker(m, e) {
 const input = $("#input");
   function updateSendIcon() {
     const has = !!input.value.trim();
-    $("#sendBtn").textContent = has ? "➤" : "🎤";
+    const isBot = !!(current && current.type === "user" && !current.saved && (current.isBot || current.bot));
+    $("#sendBtn").textContent = has || isBot ? "➤" : "🎤";
     $("#sendBtn").classList.toggle("send-ready", has);
     // кружок и голосовой ввод не занимают место в строке — они в меню чата (⋮)
     $("#circleBtn").classList.add("hidden");
     $("#dictateBtn").classList.add("hidden");
   }
-  input.oninput = () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; updateSendIcon(); };
-input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && innerWidth >= 760) { e.preventDefault(); sendText(); } };
-$("#sendBtn").onclick = () => input.value.trim() ? sendText() : startVoice();
+  input.oninput = () => { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; updateSendIcon(); updateCmdHint(); };
+input.onkeydown = (e) => {
+  // подсказки команд бота: стрелки — выбор, Enter — отправить, Esc — закрыть
+  if (cmdBarMode === "hint" && cmdHintList.length) {
+    if (e.key === "ArrowDown") { e.preventDefault(); cmdSel = (cmdSel + 1) % cmdHintList.length; markCmdSel(); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); cmdSel = (cmdSel - 1 + cmdHintList.length) % cmdHintList.length; markCmdSel(); return; }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendBotCommand(cmdHintList[cmdSel]?.cmd || cmdHintList[0].cmd); return; }
+    if (e.key === "Escape") { e.preventDefault(); hideCmdBar(); return; }
+  }
+  if (e.key === "Enter" && !e.shiftKey && innerWidth >= 760) { e.preventDefault(); sendText(); }
+};
+$("#sendBtn").onclick = () => {
+  if (input.value.trim()) sendText();
+  else if (current && current.type === "user" && !current.saved && (current.isBot || current.bot)) toast("Напишите сообщение или выберите команду", "", { ms: 2200 });
+  else startVoice();
+};
 async function send(text, kind) {
   const c = current; if (!c) return;
   let r;
@@ -707,6 +733,7 @@ async function send(text, kind) {
 }
 async function sendText() {
   const text = input.value.trim(); if (!text) return;
+  if (cmdBarMode) hideCmdBar();
   input.value = ""; input.oninput();
   try { await send(text, "text"); } catch (e) { input.value = text; input.oninput(); errToast(e); }
 }
@@ -1007,7 +1034,12 @@ $("#chatMenuBtn").onclick = (e) => {
   const items = [["ℹ Информация", openInfo]];
   if (c.type === "group") items.push(["🚪 Выйти из группы", async () => { if (confirm("Выйти из группы «" + c.title + "»?")) try { await post(`/groups/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
   if (c.type === "channel" && c.role && c.role !== "owner") items.push(["🚪 Отписаться", async () => { if (confirm("Отписаться от канала?")) try { await post(`/channels/${c.id}/leave`); closeChat(); reloadChatsSoon(); } catch (er) { errToast(er); } }]);
-  if (c.type === "user" && !c.saved) { items.push(["📞 Аудиозвонок", () => startCall(false)]); items.push(["📹 Видеозвонок", () => startCall(true)]); items.push(["🎁 Подарить", () => openGifts(c.username)]); }
+  if (c.type === "user" && !c.saved) {
+    const isBot = !!(c.isBot || c.bot);
+    if (isBot) items.push(["☰ Команды бота", toggleCmdMenu]);
+    else { items.push(["📞 Аудиозвонок", () => startCall(false)]); items.push(["📹 Видеозвонок", () => startCall(true)]); }
+    items.push(["🎁 Подарить", () => openGifts(c.username)]);
+  }
       items.push(["⭕ Записать кружок", () => $("#circleBtn").click()]);
       items.push(["🗣 Набор голосом", () => $("#dictateBtn").click()]);
       items.push([c.blocked ? "✅ Разблокировать" : "🚫 Заблокировать", () => toggleBlock(c.username, !c.blocked)]);
@@ -1018,8 +1050,16 @@ $("#chatMenuBtn").onclick = (e) => {
 async function openInfo() {
   const c = current; if (!c) return;
   if (c.type === "user") {
-    openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)} ${badgeFor(c)}</h3>
-      <p class="note">${c.saved ? "Заметки и сохранённые сообщения. Видите только вы." : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi" : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера" : esc(lastSeenText(c.online, c.lastSeen))}</p></div>
+    const isBot = !!(c.bot || c.isBot) && !c.saved;
+    const botCmds = isBot ? botCommandsOf(c.bot) : [];
+    const about = c.saved ? "Заметки и сохранённые сообщения. Видите только вы."
+      : isBot ? esc((c.bot?.description || "").trim() || "бот · отвечает в чате")
+      : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi"
+      : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера"
+      : esc(lastSeenText(c.online, c.lastSeen));
+    openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)}${isBot ? ` <span class="bot-tag">бот</span>` : ""} ${badgeFor(c)}</h3>
+      <p class="note">${about}</p></div>
+        ${isBot && botCmds.length ? botCmdsHtml(c.bot) : ""}
         ${c.saved ? "" : `<button class="rowbtn" id="ciSearch">🔍 <span>Найти в переписке</span></button>`}
         ${c.saved ? "" : `<button class="rowbtn" id="ciBlock">${c.blocked ? "✅" : "🚫"} <span>${c.blocked ? "Разблокировать" : "Заблокировать"}</span></button>`}
         ${c.saved ? "" : `<button class="rowbtn danger" id="ciDelete">🗑 <span>Удалить переписку</span></button>`}`);
@@ -1145,42 +1185,454 @@ function newChannel() {
     } catch (e) { $("#cMsg").textContent = e.message; }
   };
 }
-// ======================= БОТЫ =======================
-// Бот — аккаунт, которым управляет программа владельца по токену: пишет от своего имени через POST /bot/send
-function openBots() {
-  openSheet(`<h3>Мои боты</h3><div id="botsList"><p class="note">Загружаю…</p></div>
-    <label>Имя бота (@ссылка)<input class="field" id="bName" placeholder="my_helper" autocapitalize="off" spellcheck="false"></label>
-    <label>Подпись (необязательно)<input class="field" id="bTitle" maxlength="60" placeholder="Мой помощник"></label>
-    <button class="primary" id="bCreate">Создать бота</button>
-    <div class="msg" id="bMsg"></div>
-    <p class="note">Токен — это «пароль» бота. С ним программа отправляет сообщения запросом <b>POST /bot/send</b> и заголовком <b>Authorization: Bearer токен</b>. Никому не показывайте токен.</p>`);
-  const draw = async () => {
-    const box = $("#botsList");
-    try {
-      const list = await api("/bots");
-      box.innerHTML = list.length ? list.map(b => `<div style="display:flex;align-items:center;gap:8px;margin:8px 0">
-          <div style="flex:1;min-width:0"><b>@${esc(b.username)}</b><div class="note" style="margin:0">${esc(b.title)}</div>
-          <code style="font-size:11px;word-break:break-all">${esc(b.token)}</code></div>
-          <button class="gho" data-new="${b.id}" title="Старый токен перестанет работать">Новый</button>
-          <button class="gho" data-del="${b.id}">Удалить</button></div>`).join("") : `<p class="note">Ботов пока нет.</p>`;
-      box.querySelectorAll("[data-del]").forEach(btn => btn.onclick = async () => {
-        if (!confirm("Удалить бота и всю его переписку?")) return;
-        try { await del(`/bots/${btn.dataset.del}`); await draw(); toast("Бот удалён"); } catch (e) { $("#bMsg").textContent = e.message; }
-      });
-      box.querySelectorAll("[data-new]").forEach(btn => btn.onclick = async () => {
-        try { await post(`/bots/${btn.dataset.new}/token`, {}); await draw(); toast("Новый токен готов"); } catch (e) { $("#bMsg").textContent = e.message; }
-      });
-    } catch (e) { box.innerHTML = `<p class="note">${esc(e.message)}</p>`; }
-  };
-  draw();
-  $("#bCreate").onclick = async () => {
-    try {
-      const r = await post("/bots", { username: $("#bName").value.trim().replace(/^@/, ""), title: $("#bTitle").value.trim() });
-      $("#bMsg").textContent = `Готово: @${r.username}, токен ${r.token}`;
-      await draw();
-    } catch (e) { $("#bMsg").textContent = e.message; }
+// ======================= ИИ-БОТЫ =======================
+// Бот — аккаунт с ИИ (или управляемый по токену). Интерфейс: /bots, /bots/ai/plan, /bots/ai/create,
+// PUT /bots/{id}, GET /bots/user/{username}. Токен — «пароль» бота для внешних программ (POST /bot/send).
+const botCache = new Map();    // @username (нижний регистр) → публичная инфа бота | null (не бот)
+const botPending = new Map();  // @username → Promise, пока запрос в пути
+let botsNow = [];              // последний загруженный список «Мои боты»
+let cmdBarMode = null;         // "menu" | "hint" | null — панель команд над полем ввода
+let cmdHintList = [];          // подсказки команд при вводе «/»
+let cmdSel = 0;                // выбранная подсказка (стрелки ↑↓)
+
+function botCommandsOf(b) {
+  const arr = Array.isArray(b && b.commands) ? b.commands : [];
+  return arr.map(x => typeof x === "string"
+    ? { cmd: String(x).replace(/^\//, ""), desc: "" }
+    : { cmd: String((x && x.cmd) || "").replace(/^\//, ""), desc: String((x && x.desc) || "") })
+    .filter(x => /^[a-z0-9_]{1,20}$/i.test(x.cmd));
+}
+function botPublic(b) {
+  return {
+    id: b && b.id, username: (b && b.username) || "", title: (b && (b.title || b.username)) || "",
+    emoji: (b && b.emoji) || "🤖", description: (b && b.description) || "",
+    commands: botCommandsOf(b), welcome: (b && b.welcome) || "", isBot: true,
   };
 }
+function botAvatar(b, size = 46) {
+  return avatarHtml(`emoji:${(b && b.emoji) || "🤖"}:#3F48CC:#22B14C`, (b && (b.title || b.username)) || "бот", size);
+}
+function rememberBot(b) {
+  if (!b || !b.username) return;
+  const k = String(b.username).toLowerCase();
+  const pub = botPublic(b);
+  botCache.set(k, pub);
+  const c = chats.get(b.username);
+  if (c) { c.isBot = true; c.bot = pub; c.avatar = `emoji:${pub.emoji}:#3F48CC:#22B14C`; }
+}
+function forgetBot(username) {
+  if (!username) return;
+  const k = String(username).toLowerCase();
+  botCache.delete(k); botPending.delete(k);
+  const c = chats.get(username);
+  if (c) { c.isBot = false; c.bot = null; }
+}
+// Кто собеседник: бот или обычный человек. 404 — значит не бот; результат кэшируем.
+function lookupBot(username, force = false) {
+  const k = String(username || "").toLowerCase();
+  if (!force && botCache.has(k)) return Promise.resolve(botCache.get(k));
+  if (!force && botPending.has(k)) return botPending.get(k);
+  const p = api("/bots/user/" + encodeURIComponent(username))
+    .then(b => {
+      const res = b && b.isBot !== false ? botPublic(b) : null;
+      botCache.set(k, res);
+      return res;
+    })
+    .catch(e => {
+      if (e && e.status === 404) botCache.set(k, null); // обычный человек — запоминаем
+      return null;
+    })
+    .finally(() => botPending.delete(k));
+  botPending.set(k, p);
+  return p;
+}
+// Чат с ботом может ещё не быть в /chats (например, только что создан) — добавляем его локально.
+function ensureBotChat(b) {
+  const info = botPublic(b);
+  rememberBot(info);
+  let c = chats.get(info.username);
+  if (!c) {
+    c = { key: info.username, type: "user", username: info.username, title: info.username, avatar: `emoji:${info.emoji}:#3F48CC:#22B14C`, preview: "", lastAt: null, temp: true, unread: 0 };
+    chats.set(info.username, c);
+  }
+  Object.assign(c, { type: "user", username: info.username, isBot: true, bot: info, avatar: `emoji:${info.emoji}:#3F48CC:#22B14C` });
+  return c;
+}
+function openBotChat(b) {
+  if (!b || !b.username) return;
+  const c = ensureBotChat(b);
+  closeSheet();
+  if (current && current.key === c.key) { renderHead(); updateComposer(); }
+  else openChat(c.key);
+}
+
+// ---------- команды бота в чате ----------
+function hideCmdBar() {
+  cmdBarMode = null; cmdHintList = []; cmdSel = 0;
+  const bar = $("#cmdBar");
+  if (bar) { bar.classList.add("hidden"); bar.innerHTML = ""; }
+}
+function markCmdSel() {
+  const bar = $("#cmdBar"); if (!bar) return;
+  const items = [...bar.querySelectorAll(".cmd-item")];
+  items.forEach((el, i) => el.classList.toggle("sel", i === cmdSel));
+  items[cmdSel]?.scrollIntoView({ block: "nearest" });
+}
+function renderCmdBar(mode, items) {
+  const bar = $("#cmdBar");
+  if (!bar || !items.length) { hideCmdBar(); return; }
+  if (mode !== "menu") cmdSel = 0;
+  cmdBarMode = mode;
+  cmdHintList = mode === "hint" ? items : [];
+  const head = mode === "menu"
+    ? `<div class="cmds-head"><b>Команды @${esc((current && current.username) || "")}</b><button class="cmds-x" id="cmdClose" type="button" aria-label="Закрыть">✕</button></div>`
+    : `<div class="cmds-head"><b>Команды</b><span class="note">↑↓ выбрать · Enter — отправить</span></div>`;
+  bar.innerHTML = head + `<div class="cmds-list">` + items.map((x, i) =>
+    `<button class="cmd-item" type="button" data-i="${i}"><code>/${esc(x.cmd)}</code><span>${esc(x.desc || "")}</span></button>`).join("") + `</div>`;
+  bar.classList.remove("hidden");
+  bar.querySelectorAll(".cmd-item").forEach(btn => { btn.onclick = () => sendBotCommand(items[+btn.dataset.i].cmd); });
+  $("#cmdClose")?.addEventListener("click", hideCmdBar);
+  if (mode === "hint") markCmdSel();
+}
+function toggleCmdMenu() {
+  if (!current || !current.bot) return;
+  if (cmdBarMode === "menu") { hideCmdBar(); return; }
+  const cmds = botCommandsOf(current.bot);
+  if (!cmds.length) { toast("У бота пока нет команд", "Просто напишите сообщение — он ответит"); return; }
+  renderCmdBar("menu", cmds);
+}
+function updateCmdHint() {
+  if (!current || !current.bot) { if (cmdBarMode) hideCmdBar(); return; }
+  if (cmdBarMode === "menu") hideCmdBar(); // начали печатать — меню убираем
+  const m = /^\/([a-zA-Z0-9_]*)$/.exec(input.value);
+  if (!m) { if (cmdBarMode === "hint") hideCmdBar(); return; }
+  const pre = m[1].toLowerCase();
+  const list = botCommandsOf(current.bot).filter(x => x.cmd.toLowerCase().startsWith(pre));
+  if (list.length) renderCmdBar("hint", list); else hideCmdBar();
+}
+async function sendBotCommand(cmd) {
+  if (!current || !cmd) return;
+  hideCmdBar();
+  input.value = ""; input.oninput();
+  try { await send("/" + cmd, "text"); } catch (e) { errToast(e); }
+}
+// Кнопка «☰» и вид поля ввода зависят от того, бот ли собеседник.
+function updateBotUi() {
+  const c = current;
+  const isBot = !!(c && c.type === "user" && !c.saved && (c.isBot || c.bot));
+  $("#cmdBtn")?.classList.toggle("hidden", !isBot);
+  $("#fileBtn")?.classList.toggle("hidden", isBot);
+  if (!isBot) hideCmdBar();
+  input.placeholder = isBot ? "Сообщение боту…" : "Сообщение";
+}
+
+// ---------- «Мои боты»: список, ИИ-создание, ручное создание, редактирование ----------
+function commandsToText(cmds) {
+  return botCommandsOf({ commands: cmds }).map(x => x.desc ? `/${x.cmd} — ${x.desc}` : `/${x.cmd}`).join("\n");
+}
+function parseCommandsText(text) {
+  const out = [], seen = new Set();
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    const m = /^\/?([a-zA-Z0-9_]{1,20})(?:\s*[-—–:]\s*|\s+|$)(.*)$/.exec(line);
+    if (!m) continue;
+    const cmd = m[1].toLowerCase();
+    if (seen.has(cmd)) continue;
+    seen.add(cmd);
+    out.push({ cmd, desc: (m[2] || "").trim().slice(0, 80) });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+function botCmdsHtml(b) {
+  const cmds = botCommandsOf(b);
+  if (!cmds.length) return `<div class="note" style="margin-top:8px">Команд пока нет — бот отвечает на обычные сообщения.</div>`;
+  return `<div class="bot-cmds">${cmds.map(x => `<span class="cmd-chip"><code>/${esc(x.cmd)}</code>${x.desc ? `<span>${esc(x.desc)}</span>` : ""}</span>`).join("")}</div>`;
+}
+function botResultCard(b) {
+  const emoji = (b && b.emoji) || "🤖";
+  return `<div class="bot-head">${botAvatar(b, 46)}<div class="bot-meta">
+      <div class="bot-line"><b>@${esc((b && b.username) || "")}</b> <span class="bot-tag">бот</span>${b && b.ai === false ? "" : ` <span class="bot-tag ai">ИИ</span>`}</div>
+      ${b && b.title ? `<div class="bot-title">${esc(b.title)}</div>` : ""}
+      ${b && b.description ? `<div class="note">${esc(b.description)}</div>` : ""}
+    </div></div>
+    ${botCmdsHtml(b)}
+    <div class="bot-actions">
+      <button class="gho acc" data-open-bot="${esc((b && b.username) || "")}">💬 Открыть чат</button>
+      ${b && b.username ? `<button class="gho" data-edit-bot="${esc(b.username)}">✎ Изменить</button>` : ""}
+    </div>`;
+}
+function botCardHtml(b) {
+  const ai = !(b && b.ai === false);
+  const id = esc(String(b.id));
+  return `<div class="bot-card" data-bot="${id}">
+    <div class="bot-head">${botAvatar(b, 46)}<div class="bot-meta">
+      <div class="bot-line"><b>@${esc(b.username)}</b> <span class="bot-tag">бот</span> <span class="bot-tag${ai ? " ai" : ""}">${ai ? "ИИ" : "токен"}</span></div>
+      ${b.title ? `<div class="bot-title">${esc(b.title)}</div>` : ""}
+      ${b.description ? `<div class="note">${esc(b.description)}</div>` : ""}
+    </div></div>
+    ${botCmdsHtml(b)}
+    <div class="bot-actions">
+      <button class="gho acc" data-bopen="${id}">💬 Открыть чат</button>
+      <button class="gho" data-bedit="${id}">✎ Изменить</button>
+      <button class="gho" data-btoken="${id}" title="Старый токен перестанет работать">🔑 Новый токен</button>
+      <button class="gho danger" data-bdel="${id}">🗑 Удалить</button>
+    </div>
+    <div class="bot-token-row">
+      <button class="link-btn" data-bshow="${id}" type="button" title="Показать токен бота">Показать токен</button>
+      <div class="bot-tokenbox hidden">
+        <code></code>
+        <button class="gho" data-bcopy="${id}" type="button">Копировать</button>
+      </div>
+    </div>
+  </div>`;
+}
+function bindBotCard(b, redraw) {
+  const root = document.querySelector(`.bot-card[data-bot="${b.id}"]`);
+  if (!root) return;
+  const q = (sel) => root.querySelector(sel);
+  q("[data-bopen]")?.addEventListener("click", () => openBotChat(b));
+  q("[data-bedit]")?.addEventListener("click", () => openBotForm(b, false));
+  q("[data-btoken]")?.addEventListener("click", async () => {
+    if (!confirm(`Выпустить новый токен для @${b.username}? Старый перестанет работать.`)) return;
+    try {
+      await post(`/bots/${b.id}/token`, {});
+      await redraw();
+      document.querySelector(`.bot-card[data-bot="${b.id}"] [data-bshow]`)?.click();
+      toast("Новый токен готов", "Старый больше не работает");
+    } catch (e) { errToast(e); }
+  });
+  q("[data-bdel]")?.addEventListener("click", async () => {
+    if (!confirm(`Удалить бота @${b.username} и всю его переписку?`)) return;
+    try {
+      await del(`/bots/${b.id}`);
+      forgetBot(b.username);
+      if (current && current.key === b.username) closeChat();
+      toast("Бот удалён", "@" + b.username);
+      await redraw();
+    } catch (e) { errToast(e); }
+  });
+  q("[data-bshow]")?.addEventListener("click", () => {
+    const box = q(".bot-tokenbox"), btn = q("[data-bshow]");
+    if (!box || !btn) return;
+    const show = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !show);
+    btn.textContent = show ? "Скрыть токен" : "Показать токен";
+    if (show) { const code = box.querySelector("code"); if (code) code.textContent = b.token || ""; }
+  });
+  q("[data-bcopy]")?.addEventListener("click", async () => {
+    const val = b.token || "";
+    try { await navigator.clipboard.writeText(val); toast("Токен скопирован"); }
+    catch {
+      const ta = document.createElement("textarea");
+      ta.value = val; ta.style.position = "fixed"; ta.style.left = "-9999px"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast("Токен скопирован"); }
+      catch { toast("Не удалось скопировать", "Выделите токен и скопируйте вручную", { err: true }); }
+      ta.remove();
+    }
+  });
+}
+
+// Страница «Бот создан» (после ручного создания)
+function openBotCreated(b) {
+  openSheet(`<div class="sheet-head"><button class="icon" id="bcBack" aria-label="Назад">←</button><h3>Бот создан 🎉</h3></div>
+    <p class="note">Бот готов. Откройте чат и напишите ему — например, /start.</p>
+    <div class="bot-created">${botResultCard(b)}</div>
+    <button class="gho" id="bcList" style="width:100%;margin-top:12px">← Все мои боты</button>`);
+  $("#sheetWrap").classList.add("page-mode");
+  $("#bcBack").onclick = openBots;
+  $("#bcList").onclick = openBots;
+  const box = $("#sheet");
+  box.querySelectorAll("[data-open-bot]").forEach(btn => { btn.onclick = () => openBotChat(b); });
+  box.querySelectorAll("[data-edit-bot]").forEach(btn => { btn.onclick = () => openBotForm(b, false); });
+}
+
+// Форма бота: ручное создание (bot = null, isNew) и редактирование.
+function openBotForm(bot, isNew) {
+  const b = bot || { title: "", username: "", emoji: "🤖", description: "", commands: [], welcome: "", prompt: "", ai: false };
+  openSheet(`<div class="sheet-head"><button class="icon" id="bfBack" aria-label="Назад">←</button><h3>${isNew ? "Новый бот" : "Изменить бота"}</h3></div>
+    ${isNew ? `<p class="note">Это ручное создание: так делают бота, которым управляет ваша программа по токену. Если нужен бот с ИИ — просто опишите его на странице «Мои боты».</p>` : `<p class="note">@${esc(b.username)} · ${b.ai === false ? "отвечает только через токен" : "отвечает ИИ"}</p>`}
+    <div class="brow">
+      <label>Имя (название)<input class="field" id="bfTitle" maxlength="60" value="${esc(b.title || "")}" placeholder="Помощник по учёбе"></label>
+      <label>@username<input class="field" id="bfName" maxlength="20" value="${esc(b.username || "")}" placeholder="study_bot" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <div class="brow">
+      <label>Эмодзи-аватар<input class="field" id="bfEmoji" maxlength="8" value="${esc(b.emoji || "🤖")}" placeholder="🤖"></label>
+    </div>
+    <label>Описание (показывается в шапке чата)<textarea class="field" id="bfDesc" rows="2" maxlength="300" placeholder="Коротко: что умеет бот">${esc(b.description || "")}</textarea></label>
+    <label>Команды — по одной в строке, в виде <b>/cmd — описание</b><textarea class="field" id="bfCmds" rows="5" maxlength="2000" placeholder="/start — Запустить бота&#10;/help — Список команд&#10;/plan — Составить план">${esc(commandsToText(b.commands))}</textarea></label>
+    <label>Приветствие (ответ на /start)<textarea class="field" id="bfWelcome" rows="2" maxlength="600" placeholder="Привет! Я помогу с учёбой…">${esc(b.welcome || "")}</textarea></label>
+    <label>Промпт: что бот умеет и какой у него характер<textarea class="field" id="bfPrompt" rows="5" maxlength="4000" placeholder="Ты — добрый помощник по учёбе. Объясняй простыми словами, давай примеры…">${esc(b.prompt || "")}</textarea></label>
+    <label class="switch"><span>🤖 Отвечает ИИ</span><input type="checkbox" id="bfAi" ${b.ai === false ? "" : "checked"}></label>
+    <p class="note">Включено — бот отвечает с помощью ИИ (по промпту и командам). Выключено — бот молчит в чате и отвечает только через свою программу по токену (POST /bot/send).</p>
+    <button class="primary" id="bfSave">${isNew ? "Создать бота" : "Сохранить"}</button>
+    <div class="msg" id="bfMsg"></div>
+    ${isNew ? "" : `<div class="bot-card" style="margin-top:16px">
+      <h4>✨ Переделать с ИИ</h4>
+      <p class="note" style="margin-top:0">Опишите, что изменить: «сделай бота для английского», «добавь команду /quiz», «пусть отвечает короче». ИИ заполнит поля — проверьте и нажмите «Сохранить».</p>
+      <label>Что изменить<textarea class="field" id="bfIdea" rows="3" maxlength="1500" placeholder="Например: пусть бот проверяет домашку и хвалит за старания"></textarea></label>
+      <button class="gho" id="bfRedo" style="width:100%">✨ Переделать с ИИ</button>
+      <div class="msg" id="bfAiMsg"></div>
+    </div>`}`);
+  $("#sheetWrap").classList.add("page-mode");
+  $("#bfBack").onclick = openBots;
+  const msg = (t, ok) => { const el = $("#bfMsg"); if (!el) return; el.textContent = t || ""; el.classList.toggle("ok", !!ok); };
+  const msgAi = (t, ok) => { const el = $("#bfAiMsg"); if (!el) return; el.textContent = t || ""; el.classList.toggle("ok", !!ok); };
+
+  $("#bfSave").onclick = async () => {
+    const payload = {
+      title: $("#bfTitle").value.trim(),
+      username: $("#bfName").value.trim().replace(/^@/, ""),
+      emoji: $("#bfEmoji").value.trim() || "🤖",
+      description: $("#bfDesc").value.trim(),
+      commands: parseCommandsText($("#bfCmds").value),
+      welcome: $("#bfWelcome").value.trim(),
+      prompt: $("#bfPrompt").value.trim(),
+      ai: $("#bfAi").checked,
+    };
+    if (!payload.title) { msg("Введите имя бота (название)."); return; }
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{2,19}$/.test(payload.username)) { msg("Юзернейм: 3–20 символов, латиница, цифры и _, начинается с буквы."); return; }
+    const btn = $("#bfSave"), old = btn.textContent;
+    btn.disabled = true; btn.textContent = isNew ? "Создаю…" : "Сохраняю…"; msg("");
+    try {
+      const oldName = bot ? bot.username : "";
+      const r = isNew ? await post("/bots", payload) : await api(`/bots/${bot.id}`, { method: "PUT", body: payload });
+      if (!r) throw new Error("Сервер не вернул данные бота");
+      forgetBot(oldName); forgetBot(r.username);
+      rememberBot(r);
+      if (oldName && oldName.toLowerCase() !== String(r.username).toLowerCase()) {
+        chats.delete(oldName);
+        if (current && current.key === oldName) closeChat();
+      }
+      const same = current && current.key === r.username;
+      if (same) {
+        current.isBot = true; current.bot = botPublic(r);
+        current.avatar = `emoji:${(r.emoji || "🤖")}:#3F48CC:#22B14C`;
+        renderHead(); updateComposer();
+      }
+      reloadChatsSoon();
+      toast(isNew ? "Бот создан" : "Сохранено", "@" + r.username);
+      if (isNew) openBotCreated(r); else openBots();
+    } catch (e) { msg(e.message || "Не удалось сохранить. Проверьте поля."); }
+    finally { btn.disabled = false; btn.textContent = old; }
+  };
+
+  $("#bfRedo")?.addEventListener("click", async () => {
+    const idea = $("#bfIdea").value.trim();
+    if (idea.length < 5) { msgAi("Опишите, что изменить — хотя бы 5 символов."); return; }
+    const btn = $("#bfRedo"), old = btn.textContent;
+    btn.disabled = true; btn.textContent = "✨ Думаю…"; msgAi("");
+    try {
+      const currentPlan = {
+        title: $("#bfTitle").value.trim(),
+        username: $("#bfName").value.trim().replace(/^@/, ""),
+        emoji: $("#bfEmoji").value.trim() || "🤖",
+        description: $("#bfDesc").value.trim(),
+        commands: parseCommandsText($("#bfCmds").value),
+        welcome: $("#bfWelcome").value.trim(),
+        prompt: $("#bfPrompt").value.trim(),
+      };
+      const plan = await post("/bots/ai/plan", { idea, current: currentPlan });
+      if (!plan) throw new Error("ИИ не вернул план бота");
+      $("#bfTitle").value = plan.title || currentPlan.title;
+      // @username при «переделке» оставляем прежним: адрес бота меняется только вручную
+      $("#bfName").value = currentPlan.username || plan.username || "";
+      $("#bfEmoji").value = plan.emoji || currentPlan.emoji;
+      $("#bfDesc").value = plan.description || "";
+      $("#bfCmds").value = commandsToText(plan.commands);
+      $("#bfWelcome").value = plan.welcome || "";
+      $("#bfPrompt").value = plan.prompt || "";
+      $("#bfAi").checked = true;
+      msgAi("Готово! Проверьте поля и нажмите «Сохранить».", true);
+      toast("ИИ заполнил поля", "Проверьте и сохраните");
+    } catch (e) { msgAi(e.message || "ИИ не смог переделать бота. Попробуйте ещё раз."); }
+    finally { btn.disabled = false; btn.textContent = old; }
+  });
+}
+
+// Страница «Мои боты»: ИИ-создание, список ботов, токены, удаление.
+function openBots() {
+  openSheet(`<div class="sheet-head"><button class="icon" id="bBack" aria-label="Назад">←</button><h3>Мои боты</h3></div>
+    <p class="note">Бот отвечает в чате: на команды и обычные сообщения. Опишите, что он должен делать, — ИИ придумает имя, команды и характер.</p>
+    <div class="bot-card">
+      <h4>✨ Создать бота с ИИ</h4>
+      <label>Опиши бота: для чего он, что умеет, какие команды…
+        <textarea class="field" id="bIdea" rows="4" maxlength="1500" placeholder="Например: помощник по учёбе — объясняет темы простыми словами, составляет план подготовки и помогает с домашними заданиями…"></textarea>
+      </label>
+      <div class="brow">
+        <label>Имя (необязательно)<input class="field" id="bTitle" maxlength="60" placeholder="Помощник по учёбе"></label>
+        <label>@username (необязательно)<input class="field" id="bName" maxlength="20" placeholder="study_bot" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="brow">
+        <label>Эмодзи-аватар (необязательно)<input class="field" id="bEmoji" maxlength="8" placeholder="🤖" value="🤖"></label>
+      </div>
+      <button class="primary" id="bAiCreate">✨ Создать бота с ИИ</button>
+      <div class="msg" id="bMsg"></div>
+      <div id="bResult"></div>
+    </div>
+    <div class="bot-head-row"><h4>Мои боты</h4><button class="gho" id="bManual">＋ Создать вручную</button></div>
+    <div id="botsList"><p class="note">Загружаю…</p></div>
+    <p class="note">Токен — «пароль» бота для внешних программ (POST /bot/send). Никому его не показывайте.</p>`);
+  $("#sheetWrap").classList.add("page-mode");
+  $("#bBack").onclick = closeSheet;
+  $("#bManual").onclick = () => openBotForm(null, true);
+
+  const drawBots = async () => {
+    const box = $("#botsList"); if (!box) return;
+    try {
+      const list = await api("/bots");
+      botsNow = Array.isArray(list) ? list : [];
+      botsNow.forEach(b => { if (b && b.username) botCache.set(String(b.username).toLowerCase(), botPublic(b)); });
+      if (!$("#botsList")) return; // страница уже закрыта или сменилась
+      box.innerHTML = botsNow.length ? botsNow.map(botCardHtml).join("") : `<p class="note">Ботов пока нет — создайте первого выше ✨</p>`;
+      botsNow.forEach(b => bindBotCard(b, drawBots));
+    } catch (e) {
+      box.innerHTML = `<p class="note">${esc(e.message || "Не удалось загрузить ботов")}</p>`;
+    }
+  };
+
+  const showResult = (b) => {
+    const box = $("#bResult"); if (!box) return;
+    box.innerHTML = `<div class="bot-created">${botResultCard(b)}</div>`;
+    box.querySelectorAll("[data-open-bot]").forEach(btn => { btn.onclick = () => openBotChat(b); });
+    box.querySelectorAll("[data-edit-bot]").forEach(btn => { btn.onclick = () => openBotForm(b, false); });
+    try { box.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch {}
+  };
+
+  $("#bAiCreate").onclick = async () => {
+    const idea = $("#bIdea").value.trim();
+    if (idea.length < 5) { $("#bMsg").textContent = "Опишите бота подробнее — хотя бы 5 символов."; return; }
+    const btn = $("#bAiCreate"), old = btn.textContent;
+    btn.disabled = true; btn.textContent = "✨ Создаю бота…";
+    $("#bMsg").textContent = ""; $("#bMsg").classList.remove("ok"); $("#bResult").innerHTML = "";
+    try {
+      const body = { idea };
+      const t = $("#bTitle").value.trim(), u = $("#bName").value.trim().replace(/^@/, ""), em = $("#bEmoji").value.trim();
+      if (t) body.title = t;
+      if (u) body.username = u;
+      if (em) body.emoji = em;
+      const b = await post("/bots/ai/create", body);
+      if (!b || !b.username) throw new Error("Сервер не вернул бота");
+      rememberBot(b);
+      $("#bIdea").value = ""; $("#bTitle").value = ""; $("#bName").value = ""; $("#bEmoji").value = "🤖";
+      showResult(b);
+      toast("Бот создан", "@" + b.username + " готов к чату");
+      await drawBots();
+    } catch (e) {
+      $("#bMsg").textContent = e.message || "Не получилось создать бота. Попробуйте ещё раз.";
+    } finally { btn.disabled = false; btn.textContent = old; }
+  };
+
+  drawBots();
+}
+
+// кнопка «☰» рядом с полем ввода — меню команд бота; клик вне панели закрывает меню
+$("#cmdBtn")?.addEventListener("click", toggleCmdMenu);
+document.addEventListener("click", (e) => {
+  if (cmdBarMode === "menu" && !e.target.closest("#cmdBar") && !e.target.closest("#cmdBtn")) hideCmdBar();
+});
+
 // ======================= ИСТОРИИ (24 часа) =======================
 let storyFeed = [];
 const storyAgo = (iso) => {

@@ -1,26 +1,26 @@
-/* Sandi 2.5 — 3D-кит для подарков (Three.js): примитивы, материалы, процедурные текстуры, студия,
+/* Sandi 2.5.1 «Текстуры на максимум» — 3D-кит подарков (Three.js): примитивы, материалы, процедурные
+   albedo/normal/roughness/glow-карты, студия с HDRI-подобным окружением, суперсэмплингом и bloom,
    сборка модели из рецепта и система скинов (applySkin).
-   Рецепты (gifts-recipes-*.js) — декларативные списки частей. Один рецепт = один подарок (id = id подарка).
    ES-модуль; используется и для рендера PNG (harness), и для интерактивного 3D-просмотра в вебе.
 
-   Новое в 2.5:
-   - пресеты материалов `mat`: gold, silver, chrome, glass, crystal, velvet, paper, rubber, neon, stone, wood, organic, holo;
-   - процедурные CanvasTexture `tex`: grain, brushed, fabric, kraft, wood, stone, scales, dots, leaf, frost, stars, hex, water (+ ember);
-     используются как bumpMap / roughnessMap / map / emissiveMap; всё детерминированно, без внешних картинок;
-   - лёгкая «зернистость» по умолчанию (bump), чтобы поверхность не выглядела пластиком;
-   - студия: тёплый ключевой + холодный контровой + заполняющий свет, ACES, богатое окружение с софтбоксами,
-     мягкая контактная тень под моделью (радиальный градиент на плоскости);
-   - `applySkin(group, skin)` — скины/стили (gold, neon, ice, candy, chrome, sakura, obsidian, toxic, cosmic, flame,
-     rainbow, aurora, celestial; classic — no-op). Исходные параметры материалов сохраняются, вызов идемпотентен. */
+   Текстурный движок v2: 512 px, детерминированный; на каждую текстуру — albedo (тинтуемая base color × map),
+   normalMap (Sobel из height), roughnessMap и, где уместно, emissive-glow карта. Всё без внешних ассетов.
+   Автодетализация: части без `tex` получают уместную микро-текстуру по материалу/цвету/rough/metal.
+   `mat` — премиум-пресеты: gold, silver, copper, bronze, chrome, glass, crystal, jade, obsidian, pearl,
+   ceramic, porcelain, leather, velvet, plush, paper, kraft, wood, stone, rubber, neon, holo, wax, ice, candy,
+   moss, organic, marble, rust, carbon, camo.
+   `applySkin(group, skin)` — 14 стилей (gold, neon, ice, candy, chrome, sakura, obsidian, toxic, cosmic,
+   flame, rainbow, aurora, celestial; classic — no-op/возврат к базе). */
 import * as THREE from "./three.module.min.js";
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const smoothstep = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const frac = (v) => v - Math.floor(v);
 
 /* =========================================================================================
-   ДЕТЕРМИНИРОВАННЫЙ PRNG + ПРОЦЕДУРНЫЕ ТЕКСТУРЫ
+   ДЕТЕРМИНИРОВАННЫЙ PRNG + ПРОЦЕДУРНЫЕ ТЕКСТУРЫ v2
    ========================================================================================= */
 function hashStr(s) {
   let h = 2166136261 >>> 0;
@@ -36,7 +36,7 @@ function mulberry32(a) {
   };
 }
 
-/* Периодический value-noise (бесшовный по обеим осям) + fbm. x,y ∈ [0,1). */
+/* Периодический value-noise (бесшовный по обеим осям) + fbm. */
 function makeNoise(rnd, cx, cy) {
   cx = Math.max(1, Math.round(cx)); cy = Math.max(1, Math.round(cy));
   const g = new Float32Array(cx * cy);
@@ -61,408 +61,603 @@ function fbm(rnd, cx, cy, oct = 3) {
     return v / tot;
   };
 }
+function wrapDelta(d) { if (d > 0.5) d -= 1; else if (d < -0.5) d += 1; return d; }
+function starField(seed, count, bigCount, sizeMin, sizeMax) {
+  const r = mulberry32(hashStr(seed));
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const big = i < bigCount;
+    out.push([r(), r(), big ? sizeMax * 0.7 + r() * sizeMax : sizeMin + r() * (sizeMax - sizeMin), big ? 0.85 + r() * 0.5 : 0.4 + r() * 0.6]);
+  }
+  return out;
+}
+/* Свечение от списка звёзд: сумма гауссовых пятен (бесшовно). */
+function starGlow(list, x, y, fall = 1.5) {
+  let s = 0;
+  for (let i = 0; i < list.length; i++) {
+    const st = list[i];
+    const dx = wrapDelta(x - st[0]), dy = wrapDelta(y - st[1]);
+    const d2 = (dx * dx + dy * dy) / (st[2] * st[2]);
+    if (d2 < 6.5) s += st[3] * Math.exp(-d2 * fall);
+  }
+  return s;
+}
+/* Гексагональная сетка (бесшовная): возвращает нормированное расстояние до границы ячейки d≈1. */
+function hexInfo(x, y, cols = 6, rowsD = 4) {
+  const R = 1 / Math.sqrt(3), SQ3 = Math.sqrt(3);
+  const U = x * cols;
+  const W = y * rowsD * (3 * R);
+  const row = Math.round(W / (1.5 * R));
+  const cx = Math.round(U - (row & 1) * 0.5) + (row & 1) * 0.5;
+  const cy = row * 1.5 * R;
+  const dx = Math.abs(U - cx), dy = Math.abs(W - cy);
+  return Math.max(dx / (SQ3 * 0.5 * R), (dy + dx / SQ3) / R);
+}
 
-/* Описание текстур: repeat (базовый), bump (сила рельефа по умолчанию), map (есть ли цветовая карта),
-   glow (есть ли карта свечения для emissiveMap). */
+/* ---------- описания текстур ---------- */
+/* repeat — базовый тайлинг; normal — сила normalMap по умолчанию; rough — разброс roughnessMap;
+   map — сила albedo-карты (0 = без карты); glow — есть ли emissive-карта. */
 const TEX_DEFS = {
-  grain:   { repeat: 6, bump: 0.020, map: false, glow: false },
-  brushed: { repeat: 4, bump: 0.030, map: false, glow: false },
-  fabric:  { repeat: 5, bump: 0.052, map: false, glow: false },
-  kraft:   { repeat: 3, bump: 0.048, map: true,  glow: false },
-  wood:    { repeat: 3, bump: 0.068, map: true,  glow: false },
-  stone:   { repeat: 3, bump: 0.090, map: true,  glow: false },
-  scales:  { repeat: 5, bump: 0.078, map: true,  glow: false },
-  dots:    { repeat: 4, bump: 0.036, map: true,  glow: true  },
-  leaf:    { repeat: 4, bump: 0.058, map: true,  glow: false },
-  frost:   { repeat: 3, bump: 0.045, map: true,  glow: true  },
-  stars:   { repeat: 3, bump: 0.016, map: false, glow: true  },
-  hex:     { repeat: 4, bump: 0.045, map: false, glow: true  },
-  water:   { repeat: 3, bump: 0.055, map: false, glow: true  },
-  ember:   { repeat: 3, bump: 0.030, map: false, glow: true  },
+  grain:   { repeat: 8, normal: 0.5, rough: 0.06, map: 1, glow: false },
+  brushed: { repeat: 3, normal: 0.55, rough: 0.10, map: 1, glow: false },
+  foil:    { repeat: 3, normal: 1.0, rough: 0.12, map: 1, glow: false },
+  fabric:  { repeat: 5, normal: 0.9, rough: 0.12, map: 1, glow: false },
+  leather: { repeat: 4, normal: 0.95, rough: 0.10, map: 1, glow: false },
+  kraft:   { repeat: 3, normal: 0.65, rough: 0.10, map: 1, glow: false },
+  wood:    { repeat: 2.2, normal: 1.0, rough: 0.12, map: 1, glow: false },
+  stone:   { repeat: 3, normal: 1.15, rough: 0.14, map: 1, glow: false },
+  marble:  { repeat: 2.5, normal: 0.65, rough: 0.08, map: 1, glow: true },
+  scales:  { repeat: 5, normal: 1.15, rough: 0.10, map: 1, glow: false },
+  dots:    { repeat: 4, normal: 0.45, rough: 0.06, map: 1, glow: true },
+  leaf:    { repeat: 4, normal: 0.75, rough: 0.08, map: 1, glow: false },
+  frost:   { repeat: 3, normal: 0.95, rough: 0.10, map: 1, glow: true },
+  stars:   { repeat: 2.5, normal: 0.3, rough: 0.05, map: 0.5, glow: true },
+  galaxy:  { repeat: 2, normal: 0.3, rough: 0.06, map: 1, glow: true },
+  hex:     { repeat: 3.5, normal: 0.9, rough: 0.08, map: 1, glow: true },
+  water:   { repeat: 2.5, normal: 0.9, rough: 0.09, map: 1, glow: true },
+  ember:   { repeat: 2.5, normal: 0.5, rough: 0.08, map: 1, glow: true },
+  copper:  { repeat: 3, normal: 0.85, rough: 0.12, map: 1, glow: false },
+  rust:    { repeat: 3, normal: 0.9, rough: 0.14, map: 1, glow: false },
+  carbon:  { repeat: 6, normal: 0.8, rough: 0.08, map: 1, glow: false },
+  camo:    { repeat: 2.5, normal: 0.5, rough: 0.10, map: 1, glow: false },
+  plush:   { repeat: 5, normal: 1.2, rough: 0.12, map: 1, glow: false },
+  ceramic: { repeat: 3, normal: 0.68, rough: 0.16, map: 1, glow: false },
+  pearl:   { repeat: 3, normal: 0.52, rough: 0.09, map: 1, glow: false },
+  holo:    { repeat: 3, normal: 0.5, rough: 0.06, map: 1, glow: true },
+  candy:   { repeat: 2.5, normal: 0.4, rough: 0.05, map: 1, glow: false },
+  moss:    { repeat: 4, normal: 1.1, rough: 0.12, map: 1, glow: false },
+};
+const TEX_ALIAS = {
+  sparkle: "stars", sparkles: "stars", hologram: "holo", holographic: "holo", honeycomb: "hex",
+  grass: "moss", ice: "frost", porcelain: "ceramic", crystal: "frost", jade: "marble", rock: "stone",
 };
 
-const TEX_SIZE = 256;
-const _texDataCache = new Map();
-const _texCache = new Map();
+const TEX_SIZE = 512;
 
-/* Сэмплеры: h(x,y) — рельеф 0..1; g(x,y) — свечение 0..1; m(x,y) — тонировка карты 0..1 (1 = белый). */
+/* ---------- сэмплеры: h — высота 0..1 (normal/rough), m — albedo-множитель (~0.55..1.1), g — свечение 0..1 ---------- */
 function makeSamplers(name, rnd) {
   const TWO = Math.PI * 2;
   switch (name) {
     case "grain": {
-      const n = fbm(rnd, 20, 20, 3);
-      const fine = fbm(rnd, 64, 64, 2);
+      const n = fbm(rnd, 26, 26, 3), fine = fbm(rnd, 84, 84, 2);
       return {
-        h: (x, y) => clamp(0.16 + 0.46 * n(x, y) + 0.38 * fine(x, y), 0, 1),
-        g: null,
-        m: (x, y) => 0.86 + 0.14 * (0.6 * n(x, y) + 0.4 * fine(x, y)),
-        tint: [1, 1, 1],
+        h: (x, y) => clamp(0.2 + 0.36 * n(x, y) + 0.44 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.86 + 0.20 * (0.55 * n(x, y) + 0.45 * fine(x, y)), 0, 1.12),
+        g: null, tint: [1, 1, 1],
       };
     }
     case "brushed": {
-      const long = makeNoise(rnd, 2, 96);
-      const long2 = makeNoise(rnd, 3, 180);
-      const fine = makeNoise(rnd, 8, 220);
+      const l1 = makeNoise(rnd, 3, 110), l2 = makeNoise(rnd, 5, 190), fine = makeNoise(rnd, 10, 240);
       return {
-        h: (x, y) => clamp(0.18 + 0.46 * long(x, y) + 0.24 * long2(x, y) + 0.12 * fine(x, y), 0, 1),
-        g: null,
-        m: (x, y) => 0.88 + 0.12 * long(x, y),
-        tint: [1, 1, 1],
+        h: (x, y) => clamp(0.28 + 0.42 * l1(x, y) + 0.2 * l2(x, y) + 0.1 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.8 + 0.3 * l1(x, y) + 0.1 * l2(x, y), 0, 1.12),
+        g: null, tint: [1, 1, 1],
+      };
+    }
+    case "foil": {
+      const n1 = fbm(rnd, 7, 7, 3), n2 = fbm(rnd, 15, 15, 3), rid = fbm(rnd, 5, 5, 3), fine = makeNoise(rnd, 40, 40);
+      return {
+        h: (x, y) => {
+          const cr = Math.pow(Math.abs(n2(x, y) * 2 - 1), 0.55);
+          return clamp(0.16 + 0.42 * n1(x, y) + 0.34 * cr + 0.1 * fine(x, y), 0, 1);
+        },
+        m: (x, y) => {
+          const cr = Math.pow(Math.abs(n2(x, y) * 2 - 1), 0.55);
+          return clamp(0.74 + 0.34 * n1(x, y) + 0.14 * cr, 0, 1.14);
+        },
+        g: null, tint: [1, 0.985, 0.95],
       };
     }
     case "fabric": {
-      const n = fbm(rnd, 18, 18, 2);
-      const thread = makeNoise(rnd, 30, 30);
+      const n = fbm(rnd, 18, 18, 2), th = makeNoise(rnd, 40, 40);
+      const weave = (x, y) => 0.5 + 0.5 * Math.sin(x * TWO * 28) * Math.sin(y * TWO * 28);
+      return {
+        h: (x, y) => clamp(0.16 + 0.48 * weave(x, y) + 0.2 * n(x, y) + 0.14 * th(x, y), 0, 1),
+        m: (x, y) => clamp(0.76 + 0.26 * (0.55 * weave(x, y) + 0.45 * n(x, y)) + 0.06 * th(x, y), 0, 1.12),
+        g: null, tint: [1, 1, 1],
+      };
+    }
+    case "leather": {
+      const n = fbm(rnd, 11, 11, 3), crease = fbm(rnd, 6, 6, 3), pore = makeNoise(rnd, 90, 90), pore2 = makeNoise(rnd, 55, 55);
       return {
         h: (x, y) => {
-          const a = Math.sin(x * TWO * 22), b = Math.sin(y * TWO * 22);
-          const weave = 0.5 + 0.5 * a * b;
-          return clamp(0.16 + 0.42 * weave + 0.26 * n(x, y) + 0.16 * thread(x, y), 0, 1);
+          const cr = Math.pow(Math.abs(crease(x, y) * 2 - 1), 1.3);
+          const pr = Math.pow(pore(x, y), 4) * 0.8 + Math.pow(pore2(x, y), 6) * 0.6;
+          return clamp(0.26 + 0.44 * n(x, y) - 0.3 * cr + 0.26 * pr, 0, 1);
         },
-        g: null,
-        m: (x, y) => 0.86 + 0.14 * (0.5 + 0.5 * Math.sin(x * TWO * 22) * Math.sin(y * TWO * 22)),
-        tint: [1, 1, 1],
+        m: (x, y) => {
+          const cr = Math.pow(Math.abs(crease(x, y) * 2 - 1), 1.3);
+          return clamp(0.8 + 0.22 * n(x, y) - 0.16 * cr, 0, 1.12);
+        },
+        g: null, tint: [1, 0.94, 0.85],
       };
     }
     case "kraft": {
-      const n = fbm(rnd, 9, 9, 3);
-      const fiber = fbm(rnd, 46, 14, 2);
-      const spot = fbm(rnd, 28, 28, 2);
+      const n = fbm(rnd, 10, 10, 3), fiber = fbm(rnd, 46, 14, 3), spot = fbm(rnd, 24, 24, 2);
       return {
-        h: (x, y) => clamp(0.22 + 0.42 * n(x, y) + 0.24 * fiber(x, y) + 0.14 * spot(x, y), 0, 1),
-        g: null,
-        m: (x, y) => {
-          const f = Math.pow(fiber(x, y), 2.4);
-          return clamp(0.80 + 0.20 * n(x, y) - 0.10 * f + 0.07 * spot(x, y), 0, 1.12);
-        },
-        tint: [1.0, 0.955, 0.86],
+        h: (x, y) => clamp(0.2 + 0.4 * n(x, y) + 0.28 * fiber(x, y) + 0.12 * spot(x, y), 0, 1),
+        m: (x, y) => clamp(0.78 + 0.22 * n(x, y) - 0.14 * Math.pow(fiber(x, y), 2.4) + 0.08 * spot(x, y), 0, 1.1),
+        g: null, tint: [1, 0.95, 0.84],
       };
     }
     case "wood": {
-      const warp = fbm(rnd, 4, 3, 3);
-      const streak = makeNoise(rnd, 2, 46);
-      const fine = makeNoise(rnd, 6, 90);
+      const warp = fbm(rnd, 4, 3, 3), streak = makeNoise(rnd, 2, 46), fine = makeNoise(rnd, 6, 90), gr = makeNoise(rnd, 16, 16);
+      const knot = (x, y) => {
+        let k = 0;
+        for (const [kx, ky, kr] of [[0.28, 0.34, 0.075], [0.74, 0.7, 0.06], [0.6, 0.12, 0.045]]) {
+          const dx = wrapDelta(x - kx), dy = wrapDelta(y - ky);
+          const d = Math.sqrt(dx * dx + dy * dy);
+          k += Math.exp(-(d * d) / (kr * kr * 0.85));
+        }
+        return clamp(k, 0, 1.2);
+      };
+      const ridge = (x, y) => {
+        const kn = knot(x, y);
+        const ring = Math.sin((y * 6.2 + warp(x, y) * 2.8 + kn * 0.9) * TWO);
+        return Math.pow(Math.abs(ring), 0.55);
+      };
       return {
-        h: (x, y) => {
-          const ring = Math.sin((y * 6.5 + warp(x, y) * 2.8) * TWO);
-          const ridge = Math.pow(Math.abs(ring), 0.55);
-          return clamp(0.18 + 0.40 * ridge + 0.28 * streak(x, y) + 0.14 * fine(x, y), 0, 1);
-        },
-        g: null,
+        h: (x, y) => clamp(0.18 + 0.36 * ridge(x, y) + 0.24 * streak(x, y) + 0.12 * fine(x, y) + 0.12 * knot(x, y), 0, 1),
         m: (x, y) => {
-          const ring = Math.sin((y * 6.5 + warp(x, y) * 2.8) * TWO);
-          const ridge = Math.pow(Math.abs(ring), 0.55);
-          return clamp(0.70 + 0.30 * ridge + 0.10 * streak(x, y), 0, 1.15);
+          const kn = knot(x, y);
+          return clamp(0.66 + 0.34 * ridge(x, y) + 0.1 * streak(x, y) + 0.07 * fine(x, y) - 0.3 * kn, 0, 1.12);
         },
-        tint: [1.0, 0.90, 0.74],
+        g: null, tint: [1, 0.9, 0.73],
       };
     }
     case "stone": {
-      const big = fbm(rnd, 6, 6, 4);
-      const med = fbm(rnd, 16, 16, 3);
-      const ridge = fbm(rnd, 7, 7, 3);
-      const fine = makeNoise(rnd, 60, 60);
+      const big = fbm(rnd, 6, 6, 4), med = fbm(rnd, 16, 16, 3), ridge = fbm(rnd, 7, 7, 3), fine = makeNoise(rnd, 64, 64), speck = makeNoise(rnd, 48, 48);
+      const crack = (x, y) => Math.pow(clamp(1 - Math.abs(ridge(x, y) - 0.5) * 15, 0, 1), 2.2);
+      const spk = (x, y) => Math.pow(speck(x, y), 6);
       return {
-        h: (x, y) => {
-          const r = Math.abs(ridge(x, y) - 0.5);
-          const crack = Math.pow(clamp(1 - r * 16, 0, 1), 2.2);
-          return clamp(0.24 + 0.42 * big(x, y) + 0.22 * med(x, y) + 0.12 * fine(x, y) - 0.24 * crack, 0, 1);
-        },
-        g: null,
-        m: (x, y) => {
-          const r = Math.abs(ridge(x, y) - 0.5);
-          const crack = Math.pow(clamp(1 - r * 16, 0, 1), 2);
-          return clamp(0.66 + 0.30 * big(x, y) + 0.16 * med(x, y) - 0.34 * crack, 0, 1.15);
-        },
-        tint: [0.95, 0.97, 1.0],
+        h: (x, y) => clamp(0.24 + 0.4 * big(x, y) + 0.2 * med(x, y) + 0.12 * fine(x, y) - 0.24 * crack(x, y) + 0.12 * spk(x, y), 0, 1),
+        m: (x, y) => clamp(0.62 + 0.32 * big(x, y) + 0.18 * med(x, y) - 0.34 * crack(x, y) + 0.14 * spk(x, y), 0, 1.12),
+        g: null, tint: [0.95, 0.97, 1.0],
+      };
+    }
+    case "marble": {
+      const warp = fbm(rnd, 4, 4, 3), cloud = fbm(rnd, 9, 9, 3), vn = fbm(rnd, 7, 7, 3), fine = makeNoise(rnd, 70, 70);
+      const vein = (x, y) => {
+        const w = warp(x, y) * 1.6;
+        const a = Math.abs(Math.sin((x * 2.0 + y * 1.2 + w * 0.7) * TWO));
+        const b = Math.abs(Math.sin((x * 0.9 - y * 1.8 + w * 0.5 + 0.22) * TWO));
+        const v = Math.pow(clamp(1 - a * 2.4, 0, 1), 2) + 0.7 * Math.pow(clamp(1 - b * 2.8, 0, 1), 3);
+        return clamp(v * (0.55 + 0.7 * vn(x, y)), 0, 1);
+      };
+      return {
+        h: (x, y) => clamp(0.42 + 0.24 * cloud(x, y) + 0.22 * vein(x, y) + 0.08 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.9 + 0.12 * cloud(x, y) - 0.42 * vein(x, y) + 0.04 * fine(x, y), 0, 1.12),
+        g: (x, y) => clamp(vein(x, y) * (0.6 + 0.6 * vn(x, y)) + 0.06 * cloud(x, y), 0, 1),
+        tint: [0.97, 0.98, 1.0],
       };
     }
     case "scales": {
-      const cols = 8, rows = 8;
-      const n = fbm(rnd, 12, 12, 2);
+      const cols = 8, rows = 8, n = fbm(rnd, 12, 12, 2);
+      const geo = (x, y) => {
+        const rowF = y * rows, row = Math.floor(rowF), off = (row & 1) ? 0.5 : 0;
+        const u = x * cols + off, col = Math.floor(u);
+        const dx = (u - col - 0.5) * 0.92, dy = (rowF - row - 0.5) * 1.16;
+        const rr = Math.sqrt(dx * dx + dy * dy);
+        return { rr, dome: clamp(1 - rr * 1.5, 0, 1), edge: clamp(1 - Math.abs(rr - 0.62) * 7, 0, 1) };
+      };
       return {
-        h: (x, y) => {
-          const rowF = y * rows;
-          const row = Math.floor(rowF);
-          const off = (row & 1) ? 0.5 : 0;
-          const u = x * cols + off;
-          const col = Math.floor(u);
-          const dx = (u - col - 0.5) * 0.92;
-          const dy = (rowF - row - 0.5) * 1.16;
-          const rr = Math.sqrt(dx * dx + dy * dy);
-          const dome = clamp(1 - rr * 1.5, 0, 1);
-          const edge = clamp(1 - Math.abs(rr - 0.62) * 7, 0, 1);
-          return clamp(0.18 + 0.52 * dome + 0.20 * edge + 0.10 * n(x, y), 0, 1);
-        },
-        g: null,
-        m: (x, y) => {
-          const rowF = y * rows;
-          const row = Math.floor(rowF);
-          const off = (row & 1) ? 0.5 : 0;
-          const u = x * cols + off;
-          const col = Math.floor(u);
-          const dx = (u - col - 0.5) * 0.92;
-          const dy = (rowF - row - 0.5) * 1.16;
-          const rr = Math.sqrt(dx * dx + dy * dy);
-          const dome = clamp(1 - rr * 1.5, 0, 1);
-          return clamp(0.60 + 0.40 * dome + 0.08 * n(x, y), 0, 1.1);
-        },
-        tint: [1, 1, 1],
+        h: (x, y) => { const q = geo(x, y); return clamp(0.16 + 0.52 * q.dome + 0.22 * q.edge + 0.1 * n(x, y), 0, 1); },
+        m: (x, y) => { const q = geo(x, y); return clamp(0.56 + 0.48 * q.dome + 0.1 * q.edge + 0.08 * n(x, y), 0, 1.14); },
+        g: null, tint: [1, 1, 1],
       };
     }
     case "dots": {
-      const cols = 5, rows = 5;
-      const n = fbm(rnd, 14, 14, 2);
+      const cols = 5, rows = 5, n = fbm(rnd, 14, 14, 2);
       const dot = (x, y) => {
-        const rowF = y * rows;
-        const row = Math.floor(rowF);
-        const off = (row & 1) ? 0.5 : 0;
-        const u = x * cols + off;
-        const col = Math.floor(u);
+        const rowF = y * rows, row = Math.floor(rowF), off = (row & 1) ? 0.5 : 0;
+        const u = x * cols + off, col = Math.floor(u);
         const dx = u - col - 0.5, dy = rowF - row - 0.5;
-        const r = Math.sqrt(dx * dx + dy * dy);
-        return smoothstep(clamp(1 - r / 0.30, 0, 1));
+        return smoothstep(clamp(1 - Math.sqrt(dx * dx + dy * dy) / 0.31, 0, 1));
       };
       return {
-        h: (x, y) => clamp(0.20 + 0.55 * dot(x, y) + 0.14 * n(x, y), 0, 1),
+        h: (x, y) => clamp(0.18 + 0.58 * dot(x, y) + 0.14 * n(x, y), 0, 1),
+        m: (x, y) => clamp(0.78 + 0.28 * dot(x, y) + 0.06 * n(x, y), 0, 1.12),
         g: (x, y) => dot(x, y),
-        m: (x, y) => clamp(0.80 + 0.22 * dot(x, y) + 0.06 * n(x, y), 0, 1.1),
         tint: [1, 1, 1],
       };
     }
     case "leaf": {
-      const n = fbm(rnd, 10, 10, 3);
-      const fine = makeNoise(rnd, 42, 42);
+      const n = fbm(rnd, 10, 10, 3), fine = makeNoise(rnd, 48, 48), cell = fbm(rnd, 26, 26, 2);
       const vein = (x, y) => {
-        const main = Math.pow(Math.abs(Math.sin(Math.PI * x * 2)), 10);
-        const side = Math.pow(Math.abs(Math.sin(Math.PI * (y * 4 + Math.abs(x - 0.5) * 2.4))), 9);
+        const main = Math.pow(Math.abs(Math.sin(Math.PI * x * 2)), 9);
+        const side = Math.pow(Math.abs(Math.sin(Math.PI * (y * 4 + Math.abs(x - 0.5) * 2.4))), 8);
         return clamp(main + 0.72 * side, 0, 1);
       };
       return {
-        h: (x, y) => clamp(0.30 + 0.30 * n(x, y) + 0.10 * fine(x, y) + 0.34 * vein(x, y), 0, 1),
-        g: null,
-        m: (x, y) => clamp(0.84 + 0.14 * n(x, y) - 0.20 * vein(x, y), 0, 1.1),
-        tint: [0.94, 1.0, 0.88],
+        h: (x, y) => clamp(0.26 + 0.28 * n(x, y) + 0.12 * cell(x, y) + 0.1 * fine(x, y) + 0.38 * vein(x, y), 0, 1),
+        m: (x, y) => clamp(0.76 + 0.22 * n(x, y) + 0.08 * cell(x, y) - 0.3 * vein(x, y) + 0.05 * fine(x, y), 0, 1.12),
+        g: null, tint: [0.92, 1.0, 0.86],
       };
     }
     case "frost": {
-      const big = fbm(rnd, 5, 5, 3);
-      const rid = fbm(rnd, 11, 11, 3);
-      const fine = makeNoise(rnd, 48, 48);
-      const spark = [];
-      const r2 = mulberry32(hashStr("frost-spark"));
-      for (let i = 0; i < 46; i++) spark.push([r2(), r2(), 0.006 + r2() * 0.012, 0.45 + r2() * 0.55]);
+      const big = fbm(rnd, 5, 5, 3), rid = fbm(rnd, 11, 11, 3), fine = makeNoise(rnd, 54, 54), cr = makeNoise(rnd, 30, 30);
+      const spark = starField("frost-spark2", 52, 10, 0.007, 0.016);
       return {
         h: (x, y) => {
-          const r = Math.pow(Math.abs(rid(x, y) * 2 - 1), 0.6);
-          return clamp(0.22 + 0.34 * big(x, y) + 0.34 * r + 0.14 * fine(x, y), 0, 1);
+          const r = Math.pow(Math.abs(rid(x, y) * 2 - 1), 0.55);
+          const shard = Math.pow(clamp(1 - Math.abs(cr(x, y) - 0.5) * 12, 0, 1), 2);
+          return clamp(0.2 + 0.32 * big(x, y) + 0.36 * r + 0.16 * fine(x, y) + 0.2 * shard, 0, 1);
         },
-        g: (x, y) => {
-          let s = 0;
-          for (let i = 0; i < spark.length; i++) {
-            const sp = spark[i];
-            let dx = x - sp[0]; if (dx > 0.5) dx -= 1; else if (dx < -0.5) dx += 1;
-            let dy = y - sp[1]; if (dy > 0.5) dy -= 1; else if (dy < -0.5) dy += 1;
-            const d2 = (dx * dx + dy * dy) / (sp[2] * sp[2]);
-            if (d2 < 6) s += sp[3] * Math.exp(-d2 * 1.9);
-          }
-          return clamp(s + 0.10 * Math.pow(Math.abs(rid(x, y) * 2 - 1), 3), 0, 1);
+        m: (x, y) => {
+          const r = Math.pow(Math.abs(rid(x, y) * 2 - 1), 0.55);
+          const shard = Math.pow(clamp(1 - Math.abs(cr(x, y) - 0.5) * 12, 0, 1), 2);
+          return clamp(0.68 + 0.32 * big(x, y) + 0.18 * r + 0.14 * shard, 0, 1.14);
         },
-        m: (x, y) => clamp(0.72 + 0.34 * big(x, y) + 0.12 * fine(x, y), 0, 1.15),
-        tint: [0.90, 0.96, 1.0],
+        g: (x, y) => clamp(starGlow(spark, x, y, 1.6) + 0.14 * Math.pow(Math.abs(rid(x, y) * 2 - 1), 3), 0, 1),
+        tint: [0.88, 0.95, 1.0],
       };
     }
     case "stars": {
-      const n = fbm(rnd, 7, 7, 3);
-      const fine = makeNoise(rnd, 44, 44);
-      const stars = [];
-      const r2 = mulberry32(hashStr("stars-field"));
-      for (let i = 0; i < 84; i++) {
-        const big = i < 12;
-        stars.push([r2(), r2(), big ? 0.028 + r2() * 0.036 : 0.007 + r2() * 0.013, big ? 0.85 + r2() * 0.5 : 0.45 + r2() * 0.6]);
-      }
+      const n = fbm(rnd, 7, 7, 3), fine = makeNoise(rnd, 48, 48);
+      const st = starField("stars-v2", 110, 16, 0.006, 0.013);
       return {
-        h: (x, y) => clamp(0.34 + 0.34 * n(x, y) + 0.24 * fine(x, y), 0, 1),
-        g: (x, y) => {
-          let s = 0;
-          for (let i = 0; i < stars.length; i++) {
-            const st = stars[i];
-            let dx = x - st[0]; if (dx > 0.5) dx -= 1; else if (dx < -0.5) dx += 1;
-            let dy = y - st[1]; if (dy > 0.5) dy -= 1; else if (dy < -0.5) dy += 1;
-            const d2 = (dx * dx + dy * dy) / (st[2] * st[2]);
-            if (d2 < 7) s += st[3] * Math.exp(-d2 * 1.45);
-          }
-          const neb = Math.pow(n(x, y), 2.1);
-          return clamp(s + 0.2 * neb, 0, 1);
-        },
-        m: (x, y) => 0.9 + 0.1 * n(x, y),
+        h: (x, y) => clamp(0.34 + 0.34 * n(x, y) + 0.22 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.86 + 0.16 * n(x, y) + 0.06 * fine(x, y), 0, 1.1),
+        g: (x, y) => clamp(starGlow(st, x, y, 1.45) + 0.18 * Math.pow(n(x, y), 2.2), 0, 1),
         tint: [1, 1, 1],
       };
     }
-    case "hex": {
-      const cols = 6, rowsD = 4; // 6 колонок, 4 двойных ряда — бесшовно
-      const R = 1 / Math.sqrt(3);
-      const SQ3 = Math.sqrt(3);
-      const n = fbm(rnd, 10, 10, 2);
-      const hexInfo = (x, y) => {
-        const U = x * cols;
-        const W = y * rowsD * (3 * R); // 4 двойных ряда по 3R
-        const row = Math.round(W / (1.5 * R));
-        const cx = Math.round(U - (row & 1) * 0.5) + (row & 1) * 0.5;
-        const cy = row * 1.5 * R;
-        const dx = Math.abs(U - cx), dy = Math.abs(W - cy);
-        const d = Math.max(dx / (SQ3 * 0.5 * R), (dy + dx / SQ3) / R);
-        return d;
+    case "galaxy": {
+      const n1 = fbm(rnd, 5, 5, 4), n2 = fbm(rnd, 11, 11, 3), fine = makeNoise(rnd, 46, 46);
+      const st = starField("galaxy-v2", 120, 20, 0.006, 0.014);
+      const neb = (x, y) => {
+        const wx = frac(x + 0.13 * Math.sin(TWO * y) + 0.05 * Math.sin(TWO * (y * 2 + x)));
+        const wy = frac(y + 0.13 * Math.sin(TWO * x));
+        const a = n1(wx, wy), b = n2(wx, wy);
+        return clamp(Math.pow(a, 1.5) * 0.85 + Math.pow(b, 2.4) * 0.55, 0, 1);
       };
+      return {
+        h: (x, y) => clamp(0.36 + 0.32 * n1(x, y) + 0.22 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.2 + 0.9 * neb(x, y) + 0.1 * fine(x, y), 0, 1.12),
+        g: (x, y) => clamp(starGlow(st, x, y, 1.35) + 0.65 * Math.pow(neb(x, y), 1.5), 0, 1),
+        tint: [0.84, 0.86, 1.0],
+      };
+    }
+    case "hex": {
+      const n = fbm(rnd, 10, 10, 2);
       return {
         h: (x, y) => {
           const d = hexInfo(x, y);
-          const border = clamp(1 - Math.abs(d - 1) * 5.5, 0, 1);
-          return clamp(0.24 + 0.28 * border + 0.22 * n(x, y), 0, 1);
+          const border = clamp(1 - Math.abs(d - 1) * 5.0, 0, 1);
+          return clamp(0.22 + 0.34 * border + 0.24 * n(x, y), 0, 1);
+        },
+        m: (x, y) => {
+          const d = hexInfo(x, y);
+          const border = Math.pow(clamp(1 - Math.abs(d - 1) * 5.0, 0, 1), 1.1);
+          return clamp(0.66 + 0.42 * border + 0.1 * n(x, y), 0, 1.14);
         },
         g: (x, y) => {
           const d = hexInfo(x, y);
-          const border = Math.pow(clamp(1 - Math.abs(d - 1) * 5.2, 0, 1), 1.15);
-          return clamp(border * 0.95 + 0.12 * n(x, y), 0, 1);
+          const border = Math.pow(clamp(1 - Math.abs(d - 1) * 4.8, 0, 1), 1.1);
+          return clamp(border * 0.96 + 0.12 * n(x, y), 0, 1);
         },
-        m: (x, y) => 0.9,
         tint: [1, 1, 1],
       };
     }
     case "water": {
-      const n = fbm(rnd, 8, 8, 2);
+      const n = fbm(rnd, 9, 9, 2), n2 = fbm(rnd, 20, 20, 2);
       const wav = (x, y) => {
-        const a = Math.sin(TWO * (x * 2 + y * 1 + 0.25 * Math.sin(TWO * (x + y * 2))));
+        const a = Math.sin(TWO * (x * 2 + y * 1 + 0.26 * Math.sin(TWO * (x + y * 2))));
         const b = Math.sin(TWO * (x * 1 - y * 2 + 0.3 * Math.sin(TWO * (x * 2 - y))));
-        return 0.5 + 0.5 * (0.62 * a + 0.38 * b);
+        return 0.5 + 0.5 * (0.6 * a + 0.4 * b);
       };
       return {
-        h: (x, y) => clamp(0.18 + 0.62 * wav(x, y) + 0.20 * n(x, y), 0, 1),
-        g: (x, y) => Math.pow(clamp(wav(x, y) * 1.15, 0, 1), 2.6),
-        m: (x, y) => 0.9 + 0.1 * wav(x, y),
-        tint: [1, 1, 1],
+        h: (x, y) => clamp(0.16 + 0.58 * wav(x, y) + 0.26 * n(x, y) + 0.1 * n2(x, y), 0, 1),
+        m: (x, y) => clamp(0.72 + 0.26 * wav(x, y) + 0.1 * n(x, y), 0, 1.12),
+        g: (x, y) => clamp(Math.pow(clamp(wav(x, y) * 1.18, 0, 1), 2.4) + 0.18 * n2(x, y), 0, 1),
+        tint: [0.9, 0.97, 1.0],
       };
     }
     case "ember": {
-      const n1 = fbm(rnd, 9, 9, 3);
-      const n2 = fbm(rnd, 22, 22, 2);
+      const n1 = fbm(rnd, 9, 9, 3), n2 = fbm(rnd, 22, 22, 2), fine = makeNoise(rnd, 50, 50);
       const wav = (x, y) => 0.5 + 0.5 * Math.sin(TWO * (y * 3 + 0.38 * Math.sin(TWO * x * 2)));
       return {
-        h: (x, y) => clamp(0.2 + 0.38 * n1(x, y) + 0.24 * n2(x, y) + 0.22 * wav(x, y), 0, 1),
-        g: (x, y) => Math.pow(clamp(0.62 * n1(x, y) + 0.5 * n2(x, y) + 0.22 * wav(x, y), 0, 1), 2.3) * 1.15,
-        m: (x, y) => 0.9,
-        tint: [1, 1, 1],
+        h: (x, y) => clamp(0.18 + 0.36 * n1(x, y) + 0.26 * n2(x, y) + 0.22 * wav(x, y), 0, 1),
+        m: (x, y) => clamp(0.3 + 0.62 * clamp(0.62 * n1(x, y) + 0.5 * n2(x, y) + 0.26 * wav(x, y), 0, 1) + 0.12 * fine(x, y), 0, 1.14),
+        g: (x, y) => clamp(Math.pow(clamp(0.62 * n1(x, y) + 0.5 * n2(x, y) + 0.24 * wav(x, y), 0, 1), 2.1) * 1.35 + 0.12 * fine(x, y), 0, 1),
+        tint: [1, 0.86, 0.68],
+      };
+    }
+    case "copper": {
+      const n = fbm(rnd, 8, 8, 3), streak = makeNoise(rnd, 3, 40), pat = fbm(rnd, 6, 10, 3), fine = makeNoise(rnd, 60, 60);
+      return {
+        h: (x, y) => clamp(0.22 + 0.44 * n(x, y) + 0.26 * streak(x, y) + 0.1 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.68 + 0.3 * n(x, y) + 0.14 * streak(x, y) - 0.22 * Math.pow(pat(x, y), 2) + 0.06 * fine(x, y), 0, 1.12),
+        g: null, tint: [1, 0.78, 0.62],
+      };
+    }
+    case "rust": {
+      const n1 = fbm(rnd, 7, 7, 3), n2 = fbm(rnd, 20, 20, 3), pits = makeNoise(rnd, 70, 70);
+      const mask = (x, y) => clamp((n1(x, y) - 0.42) * 3.2, 0, 1);
+      return {
+        h: (x, y) => clamp(0.2 + 0.42 * n2(x, y) + 0.22 * pits(x, y) + 0.18 * mask(x, y), 0, 1),
+        m: (x, y) => clamp(0.74 + 0.26 * n1(x, y) + 0.16 * n2(x, y) - 0.2 * (1 - mask(x, y)), 0, 1.12),
+        g: null, tint: [1, 0.8, 0.58],
+      };
+    }
+    case "carbon": {
+      const n = makeNoise(rnd, 90, 90), weave = (x, y) => 0.5 + 0.5 * Math.sin(TWO * (x * 18 + y * 18));
+      return {
+        h: (x, y) => clamp(0.24 + 0.44 * weave(x, y) + 0.24 * n(x, y), 0, 1),
+        m: (x, y) => clamp(0.46 + 0.52 * weave(x, y) + 0.14 * n(x, y), 0, 1.12),
+        g: null, tint: [0.92, 0.94, 1.0],
+      };
+    }
+    case "camo": {
+      const a = fbm(rnd, 4, 4, 3), b = fbm(rnd, 8, 8, 3), fine = makeNoise(rnd, 52, 52);
+      const patch = (x, y) => clamp((a(x, y) - 0.42) * 4.2, 0, 1);
+      return {
+        h: (x, y) => clamp(0.3 + 0.3 * b(x, y) + 0.26 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.52 + 0.5 * patch(x, y) + 0.12 * b(x, y) + 0.06 * fine(x, y), 0, 1.12),
+        g: null, tint: [0.9, 0.95, 0.82],
+      };
+    }
+    case "plush": {
+      const strand = makeNoise(rnd, 130, 22), strand2 = makeNoise(rnd, 22, 130), n = fbm(rnd, 14, 14, 2);
+      return {
+        h: (x, y) => clamp(0.12 + 0.5 * strand(x, y) + 0.24 * strand2(x, y) + 0.24 * n(x, y), 0, 1),
+        m: (x, y) => clamp(0.74 + 0.26 * (0.5 * strand(x, y) + 0.5 * n(x, y)) + 0.06 * strand2(x, y), 0, 1.12),
+        g: null, tint: [1, 0.98, 0.95],
+      };
+    }
+    case "ceramic": {
+      const n = fbm(rnd, 10, 10, 3), fine = makeNoise(rnd, 60, 60), cr = fbm(rnd, 16, 16, 2), n2 = fbm(rnd, 24, 24, 2);
+      const craze = (x, y) => Math.pow(clamp(1 - Math.abs(cr(x, y) - 0.5) * 20, 0, 1), 2);
+      // глазурные «волны» + лёгкий кракелюр: ручная керамика, а не пластик
+      const glaze = (x, y) => 0.5 + 0.5 * Math.sin((x * 5 + 0.62 * Math.sin(y * TWO * 3)) * TWO) * Math.sin((y * 4 + 0.45 * Math.sin(x * TWO * 2)) * TWO);
+      return {
+        h: (x, y) => clamp(0.32 + 0.24 * n(x, y) + 0.1 * fine(x, y) + 0.3 * glaze(x, y) - 0.2 * craze(x, y) + 0.1 * n2(x, y), 0, 1),
+        m: (x, y) => clamp(0.88 + 0.1 * n(x, y) + 0.1 * glaze(x, y) - 0.16 * craze(x, y) + 0.04 * n2(x, y), 0, 1.08),
+        g: null, tint: [1, 1, 1],
+      };
+    }
+    case "pearl": {
+      const n = fbm(rnd, 6, 6, 3), n2 = makeNoise(rnd, 40, 40), sw = (x, y) => 0.5 + 0.5 * Math.sin(TWO * (x * 2 + y * 2 + 0.42 * Math.sin(TWO * (y * 2 + x))));
+      return {
+        h: (x, y) => clamp(0.36 + 0.32 * sw(x, y) + 0.2 * n(x, y) + 0.12 * n2(x, y), 0, 1),
+        m: (x, y) => clamp(0.86 + 0.16 * sw(x, y) + 0.07 * n(x, y) + 0.04 * n2(x, y), 0, 1.1),
+        g: null, tint: [1.0, 0.97, 0.985],
+      };
+    }
+    case "holo": {
+      const n = fbm(rnd, 9, 9, 3), fine = makeNoise(rnd, 40, 40);
+      const band = (x, y) => {
+        const a = 0.5 + 0.5 * Math.sin(TWO * (x * 3 + y * 1.5 + 0.45 * Math.sin(TWO * (y * 2 + x))));
+        const b = 0.5 + 0.5 * Math.sin(TWO * (x * 1.0 - y * 2.5 + 0.3 * Math.sin(TWO * x)));
+        return clamp(0.6 * a + 0.4 * b, 0, 1);
+      };
+      return {
+        h: (x, y) => clamp(0.38 + 0.34 * band(x, y) + 0.2 * n(x, y) + 0.08 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.7 + 0.36 * band(x, y) + 0.08 * n(x, y), 0, 1.14),
+        g: (x, y) => clamp(Math.pow(band(x, y), 2.2) * 0.9 + 0.08 * n(x, y), 0, 1),
+        tint: [0.95, 0.96, 1.0],
+      };
+    }
+    case "candy": {
+      const n = fbm(rnd, 10, 10, 2), fine = makeNoise(rnd, 44, 44);
+      const band = (x, y) => 0.5 + 0.5 * Math.sin(TWO * (x * 3 + y * 1 + 0.36 * Math.sin(TWO * (x + y))));
+      return {
+        h: (x, y) => clamp(0.4 + 0.3 * band(x, y) + 0.18 * n(x, y) + 0.08 * fine(x, y), 0, 1),
+        m: (x, y) => clamp(0.78 + 0.26 * band(x, y) + 0.07 * n(x, y), 0, 1.12),
+        g: null, tint: [1, 1, 1],
+      };
+    }
+    case "moss": {
+      const n = fbm(rnd, 10, 10, 3), blades = makeNoise(rnd, 72, 72), clump = fbm(rnd, 20, 20, 2);
+      return {
+        h: (x, y) => clamp(0.12 + 0.52 * n(x, y) + 0.3 * blades(x, y) + 0.12 * clump(x, y), 0, 1),
+        m: (x, y) => clamp(0.58 + 0.42 * n(x, y) + 0.16 * blades(x, y) + 0.08 * clump(x, y), 0, 1.14),
+        g: null, tint: [0.86, 1.0, 0.8],
       };
     }
     default: {
       const n = fbm(rnd, 20, 20, 3);
-      return { h: (x, y) => n(x, y), g: null, m: () => 0.95, tint: [1, 1, 1] };
+      return { h: (x, y) => n(x, y), m: (x, y) => 0.9 + 0.1 * n(x, y), g: null, tint: [1, 1, 1] };
     }
   }
+}
+
+const _texDataCache = new Map();
+const _texCache = new Map();
+
+function resolveTexName(name) {
+  if (!name) return null;
+  const nm = String(name).toLowerCase();
+  if (TEX_DEFS[nm]) return nm;
+  if (TEX_ALIAS[nm] && TEX_DEFS[TEX_ALIAS[nm]]) return TEX_ALIAS[nm];
+  return null;
 }
 
 function buildTexData(name) {
   if (_texDataCache.has(name)) return _texDataCache.get(name);
   const def = TEX_DEFS[name] || TEX_DEFS.grain;
-  const rnd = mulberry32(hashStr("sandi-gift-tex2:" + name));
+  const rnd = mulberry32(hashStr("sandi-gift-tex3:" + name));
   const s = makeSamplers(name, rnd);
   const N = TEX_SIZE;
-  const canvases = {};
-  const mk = () => { const c = document.createElement("canvas"); c.width = N; c.height = N; return c; };
-  const ctxOf = (c) => { const x = c.getContext("2d"); return { x, img: x.createImageData(N, N) }; };
-
-  // bump (grayscale) + roughness (0.86..1.0) + map (near-white tinted) + glow (black + pattern)
-  const cBump = mk(), cRough = mk();
-  const b = ctxOf(cBump), r = ctxOf(cRough);
-  let cMap = null, cGlow = null, mctx = null, gctx = null;
-  if (def.map) { cMap = mk(); mctx = ctxOf(cMap); }
-  if (def.glow) { cGlow = mk(); gctx = ctxOf(cGlow); }
-  const tint = s.tint || [1, 1, 1];
+  const H = new Float32Array(N * N), M = new Float32Array(N * N), G = new Float32Array(N * N);
   for (let py = 0; py < N; py++) {
     const y = (py + 0.5) / N;
     for (let px = 0; px < N; px++) {
       const x = (px + 0.5) / N;
-      const i = (py * N + px) * 4;
-      const h = clamp(s.h(x, y), 0, 1);
-      const hv = Math.round(h * 255);
-      b.img.data[i] = b.img.data[i + 1] = b.img.data[i + 2] = hv; b.img.data[i + 3] = 255;
-      const rv = Math.round((0.86 + 0.14 * h) * 255);
-      r.img.data[i] = r.img.data[i + 1] = r.img.data[i + 2] = rv; r.img.data[i + 3] = 255;
-      if (mctx) {
-        const mv = clamp(s.m ? s.m(x, y) : 0.92, 0, 1.15);
-        mctx.img.data[i] = Math.round(clamp(mv * tint[0], 0, 1) * 255);
-        mctx.img.data[i + 1] = Math.round(clamp(mv * tint[1], 0, 1) * 255);
-        mctx.img.data[i + 2] = Math.round(clamp(mv * tint[2], 0, 1) * 255);
-        mctx.img.data[i + 3] = 255;
-      }
-      if (gctx) {
-        const gv = s.g ? clamp(s.g(x, y), 0, 1) : 0;
-        const g255 = Math.round(gv * 255);
-        gctx.img.data[i] = gctx.img.data[i + 1] = gctx.img.data[i + 2] = g255;
-        gctx.img.data[i + 3] = 255;
-      }
+      const i = py * N + px;
+      H[i] = clamp(s.h(x, y), 0, 1);
+      M[i] = s.m ? clamp(s.m(x, y), 0, 1.2) : 0.92;
+      G[i] = s.g ? clamp(s.g(x, y), 0, 1) : 0;
     }
   }
-  b.x.putImageData(b.img, 0, 0);
-  r.x.putImageData(r.img, 0, 0);
-  if (mctx) mctx.x.putImageData(mctx.img, 0, 0);
-  if (gctx) gctx.x.putImageData(gctx.img, 0, 0);
-  canvases.bump = cBump; canvases.rough = cRough; canvases.map = cMap; canvases.glow = cGlow;
+  const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+  const put = (canvas, fn) => {
+    const cx = canvas.getContext("2d");
+    const img = cx.createImageData(N, N);
+    const d = img.data;
+    for (let i = 0; i < N * N; i++) {
+      const c = fn(i);
+      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+    }
+    cx.putImageData(img, 0, 0);
+    return canvas;
+  };
+  const tint = s.tint || [1, 1, 1];
+  const canvases = {};
+  // albedo: тинтуемая карта (base color × map); значения ~0.55..1.12, лёгкий цветовой оттенок
+  if (def.map) {
+    canvases.albedo = put(mk(N, N), (i) => {
+      const v = clamp(M[i], 0, 1.15);
+      return [clamp(v * tint[0], 0, 1) * 255, clamp(v * tint[1], 0, 1) * 255, clamp(v * tint[2], 0, 1) * 255];
+    });
+  }
+  // normal: Sobel из height (бесшовно); сила рельефа зашита умеренно, финальная — normalScale
+  canvases.normal = put(mk(N, N), (i) => {
+    const px = i % N, py = (i / N) | 0;
+    const xm = (px + N - 1) % N, xp = (px + 1) % N;
+    const ym = (py + N - 1) % N, yp = (py + 1) % N;
+    const hl = H[py * N + xm], hr = H[py * N + xp], hu = H[ym * N + px], hd = H[yp * N + px];
+    const hul = H[ym * N + xm], hur = H[ym * N + xp], hdl = H[yp * N + xm], hdr = H[yp * N + xp];
+    // Собель: Gx = правый столбец − левый, Gy = нижняя строка − верхняя
+    const dx = (hur + 2 * hr + hdr) - (hul + 2 * hl + hdl);
+    const dy = (hdl + 2 * hd + hdr) - (hul + 2 * hu + hur);
+    const k = 2.6;
+    // текстура flipY: v растёт вверх, поэтому ny = +dy (dy — разность по строкам изображения)
+    let nx = -dx * k, ny = dy * k, nz = 1;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    return [(nx * 0.5 + 0.5) * 255, (ny * 0.5 + 0.5) * 255, (nz * 0.5 + 0.5) * 255];
+  });
+  // roughness: множитель 0.8..1.0 (микровариации)
+  canvases.rough = put(mk(N, N), (i) => {
+    const v = clamp(1 - def.rough * (0.35 + 0.65 * (1 - H[i])), 0.72, 1);
+    const q = Math.round(v * 255);
+    return [q, q, q];
+  });
+  if (def.glow) {
+    canvases.glow = put(mk(N, N), (i) => {
+      const q = Math.round(clamp(G[i], 0, 1) * 255);
+      return [q, q, q];
+    });
+  }
   const out = { canvases, def, name };
   _texDataCache.set(name, out);
   return out;
 }
 
-function tuneTexture(tex, repeat, isColor) {
+function tuneTexture(tex, repeat, colorSpace) {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat, repeat);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+  if (colorSpace) tex.colorSpace = colorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-/* getTex(name, scale) → { map, bump, rough, glow, def, repeat }; кэшируется по name@scale. */
+/* getTex(name, scale) → { map, normal, rough, glow, def, repeat }; лениво и с кэшем по name@scale. */
 function getTex(name, scale = 1) {
-  if (!name || !TEX_DEFS[name]) return null;
-  const sc = Math.round(clamp(+scale || 1, 0.1, 8) * 100) / 100;
-  const key = name + "@" + sc;
+  const nm = resolveTexName(name);
+  if (!nm) return null;
+  const sc = Math.round(clamp(+scale || 1, 0.08, 10) * 100) / 100;
+  const key = nm + "@" + sc;
   if (_texCache.has(key)) return _texCache.get(key);
-  const data = buildTexData(name);
+  const data = buildTexData(nm);
   const rep = Math.max(1, data.def.repeat * sc);
-  const mk = (canvas, isColor) => canvas ? tuneTexture(new THREE.CanvasTexture(canvas), rep, isColor) : null;
+  const mk = (canvas, cs) => canvas ? tuneTexture(new THREE.CanvasTexture(canvas), rep, cs) : null;
   const out = {
-    name, def: data.def, repeat: rep,
-    map: mk(data.canvases.map, true),
-    bump: mk(data.canvases.bump, false),
-    rough: mk(data.canvases.rough, false),
-    glow: mk(data.canvases.glow, false),
+    name: nm, def: data.def, repeat: rep,
+    map: mk(data.canvases.albedo, THREE.SRGBColorSpace),
+    normal: mk(data.canvases.normal, null),
+    rough: mk(data.canvases.rough, null),
+    glow: mk(data.canvases.glow, THREE.SRGBColorSpace),
   };
   _texCache.set(key, out);
   return out;
 }
 
 /* =========================================================================================
-   МАТЕРИАЛЫ: пресеты `mat` + текстуры `tex`
+   МАТЕРИАЛЫ: премиум-пресеты `mat` + автодетализация текстур
    ========================================================================================= */
 const MAT_PRESETS = {
-  gold:    { color: "#f5c542", metal: 0.92, rough: 0.15, clear: 1,    env: 1.25, tex: "brushed", texScale: 1.6, bump: 0.016 },
-  silver:  { color: "#d9dfe9", metal: 0.94, rough: 0.13, clear: 1,    env: 1.32, tex: "brushed", texScale: 1.6, bump: 0.014 },
-  chrome:  { color: "#eef2f8", metal: 1,    rough: 0.045, clear: 1,   env: 1.82, tex: "brushed", texScale: 2.2, bump: 0.007 },
-  glass:   { color: "#cfe8ff", metal: 0.0,  rough: 0.045, clear: 1,   env: 1.7,  opacity: 0.36, grain: false },
-  crystal: { color: "#a5e8ff", metal: 0.14, rough: 0.05, clear: 1,    env: 1.7,  flat: true, emit: 0.12, tex: "frost", texScale: 0.7, bump: 0.014 },
-  velvet:  { color: "#9f1239", metal: 0.02, rough: 0.86, clear: 0.06, env: 0.55, sheen: 1, sheenRough: 0.6, tex: "fabric", texScale: 1.3, bump: 0.05 },
-  paper:   { color: "#f0e2c8", metal: 0.02, rough: 0.8,  clear: 0.1,  env: 0.6,  tex: "kraft", texScale: 1.2, bump: 0.035 },
-  rubber:  { color: "#2b303a", metal: 0.04, rough: 0.74, clear: 0.12, env: 0.7,  tex: "grain", texScale: 1.5, bump: 0.035 },
-  neon:    { color: "#22d3ee", metal: 0.12, rough: 0.2,  clear: 1,    env: 1.2,  emit: 1.05, grain: false, bump: 0.008 },
-  stone:   { color: "#8a8f98", metal: 0.08, rough: 0.8,  clear: 0.14, env: 0.7,  tex: "stone", texScale: 1.0, bump: 0.085 },
-  wood:    { color: "#8a5a35", metal: 0.05, rough: 0.64, clear: 0.2,  env: 0.7,  tex: "wood", texScale: 1.0, bump: 0.06 },
-  organic: { color: "#4ca64c", metal: 0.05, rough: 0.52, clear: 0.35, env: 0.85, tex: "grain", texScale: 1.2, bump: 0.03 },
-  holo:    { color: "#c4b5fd", metal: 0.78, rough: 0.14, clear: 1,    env: 1.78, iro: 1, iroIOR: 1.5, iroRange: [120, 520], tex: "hex", texScale: 1.2, bump: 0.018 },
+  gold:      { color: "#f5c542", metal: 0.93, rough: 0.16, clear: 1,    env: 1.38, tex: "foil", texScale: 1.15, bump: 0.045 },
+  silver:    { color: "#d9dfe9", metal: 0.95, rough: 0.13, clear: 1,    env: 1.42, tex: "brushed", texScale: 1.4, bump: 0.035 },
+  copper:    { color: "#c9773f", metal: 0.9,  rough: 0.2,  clear: 1,    env: 1.32, tex: "copper", texScale: 1.3, bump: 0.045 },
+  bronze:    { color: "#b07a3c", metal: 0.88, rough: 0.22, clear: 1,    env: 1.28, tex: "copper", texScale: 1.6, bump: 0.05 },
+  chrome:    { color: "#eef2f8", metal: 1,    rough: 0.035, clear: 1,   env: 1.95, tex: "brushed", texScale: 2.2, bump: 0.02 },
+  glass:     { color: "#cfe8ff", metal: 0.0,  rough: 0.04, clear: 1,    env: 1.8,  opacity: 0.36, grain: false },
+  crystal:   { color: "#a5e8ff", metal: 0.12, rough: 0.05, clear: 1,    env: 1.85, flat: true, emit: 0.14, tex: "frost", texScale: 1.2, bump: 0.03 },
+  jade:      { color: "#4fbf8a", metal: 0.12, rough: 0.16, clear: 1,    env: 1.5,  tex: "marble", texScale: 1.4, bump: 0.03 },
+  obsidian:  { color: "#1a1626", metal: 0.62, rough: 0.07, clear: 1,    env: 1.78, tex: "marble", texScale: 1.6, bump: 0.03, iro: 0.35, iroIOR: 1.55, emit: 0.06, emitColor: "#7c3aed" },
+  pearl:     { color: "#f2ece6", metal: 0.22, rough: 0.16, clear: 1,    env: 1.52, tex: "pearl", texScale: 1.5, bump: 0.025, iro: 0.45, iroIOR: 1.55, sheen: 0.6 },
+  ceramic:   { color: "#f4f1ea", metal: 0.03, rough: 0.12, clear: 1,    env: 1.28, tex: "ceramic", texScale: 1.6, bump: 0.02 },
+  porcelain: { color: "#f6f2ec", metal: 0.02, rough: 0.1,  clear: 1,    env: 1.32, tex: "ceramic", texScale: 2.0, bump: 0.018 },
+  leather:   { color: "#6b4226", metal: 0.04, rough: 0.52, clear: 0.35, env: 0.85, tex: "leather", texScale: 1.4, bump: 0.045 },
+  velvet:    { color: "#9f1239", metal: 0.02, rough: 0.86, clear: 0.06, env: 0.55, sheen: 1, sheenRough: 0.6, tex: "fabric", texScale: 1.5, bump: 0.05 },
+  plush:     { color: "#c98a5a", metal: 0.02, rough: 0.82, clear: 0.05, env: 0.6,  sheen: 0.8, sheenRough: 0.7, tex: "plush", texScale: 1.3, bump: 0.06 },
+  paper:     { color: "#f0e2c8", metal: 0.02, rough: 0.8,  clear: 0.1,  env: 0.6,  tex: "kraft", texScale: 1.2, bump: 0.035 },
+  kraft:     { color: "#d9b07a", metal: 0.02, rough: 0.85, clear: 0.08, env: 0.55, tex: "kraft", texScale: 1.1, bump: 0.04 },
+  wood:      { color: "#8a5a35", metal: 0.05, rough: 0.6,  clear: 0.3,  env: 0.8,  tex: "wood", texScale: 1.0, bump: 0.06 },
+  stone:     { color: "#8a8f98", metal: 0.06, rough: 0.78, clear: 0.16, env: 0.75, tex: "stone", texScale: 1.0, bump: 0.08 },
+  rubber:    { color: "#2b303a", metal: 0.04, rough: 0.72, clear: 0.12, env: 0.7,  tex: "grain", texScale: 1.6, bump: 0.035 },
+  neon:      { color: "#22d3ee", metal: 0.1,  rough: 0.18, clear: 1,    env: 1.3,  emit: 1.1, grain: false },
+  holo:      { color: "#c4b5fd", metal: 0.8,  rough: 0.12, clear: 1,    env: 1.9,  iro: 1, iroIOR: 1.5, iroRange: [100, 560], tex: "holo", texScale: 1.3, bump: 0.035 },
+  wax:       { color: "#f2e3c2", metal: 0.02, rough: 0.42, clear: 0.5,  env: 0.9,  sheen: 0.5, tex: "ceramic", texScale: 1.3, bump: 0.025, emit: 0.05 },
+  ice:       { color: "#c8f0ff", metal: 0.06, rough: 0.06, clear: 1,    env: 1.9,  tex: "frost", texScale: 1.2, bump: 0.035, iro: 0.3, iroIOR: 1.5, emit: 0.1, emitColor: "#9fe3ff" },
+  candy:     { color: "#ff8fb0", metal: 0.06, rough: 0.09, clear: 1,    env: 1.6,  tex: "candy", texScale: 1.4, bump: 0.03, iro: 0.25 },
+  moss:      { color: "#4a8a3a", metal: 0.03, rough: 0.78, clear: 0.15, env: 0.6,  tex: "moss", texScale: 1.4, bump: 0.06 },
+  organic:   { color: "#4ca64c", metal: 0.04, rough: 0.5,  clear: 0.35, env: 0.85, tex: "leaf", texScale: 1.2, bump: 0.035 },
+  marble:    { color: "#e8e4dc", metal: 0.04, rough: 0.22, clear: 1,    env: 1.1,  tex: "marble", texScale: 1.1, bump: 0.03 },
+  rust:      { color: "#a65a2e", metal: 0.25, rough: 0.75, clear: 0.1,  env: 0.7,  tex: "rust", texScale: 1.2, bump: 0.05 },
+  carbon:    { color: "#20242c", metal: 0.45, rough: 0.3,  clear: 0.8,  env: 1.2,  tex: "carbon", texScale: 1.8, bump: 0.035 },
+  camo:      { color: "#5a6b3a", metal: 0.04, rough: 0.72, clear: 0.15, env: 0.65, tex: "camo", texScale: 1.4, bump: 0.035 },
 };
+
+/* Автодетализация: если у части нет явного `tex`, подбираем уместную микро-текстуру по материалу/цвету. */
+function autoTexFor(p, color, metal, rough, emit, flat, opacity) {
+  if (p.autoTex === false || flat || opacity < 0.98 || emit > 0.35) return null;
+  if (p.tex === null || p.tex === false || p.tex === "none") return null;
+  const hsl = { h: 0, s: 0, l: 0 };
+  try { color.getHSL(hsl, THREE.SRGBColorSpace); } catch { color.getHSL(hsl); }
+  const hue = hsl.h, sat = hsl.s, lum = hsl.l;
+  if (metal > 0.66) {
+    const warm = hue > 0.03 && hue < 0.17 && sat > 0.28;
+    return warm ? "foil" : "brushed";
+  }
+  const green = hue > 0.2 && hue < 0.47 && sat > 0.28;
+  if (green && rough < 0.78) return "leaf";
+  if (rough >= 0.62) {
+    if (sat < 0.16) return "stone";
+    if (sat > 0.3) return "fabric";
+    return "grain";
+  }
+  if (rough <= 0.24) return (sat < 0.2 && lum > 0.58) ? "pearl" : "ceramic";
+  if (sat < 0.14 && rough > 0.42) return "stone";
+  if (sat > 0.42 && rough > 0.35 && hue > 0.02 && hue < 0.12) return "leather";
+  return "grain";
+}
 
 const _BASE_KEYS = [
   "metalness", "roughness", "clearcoat", "clearcoatRoughness", "emissiveIntensity", "envMapIntensity",
@@ -474,6 +669,8 @@ function snapshotMaterial(m) {
     color: m.color.clone(),
     emissive: m.emissive.clone(),
     map: m.map || null,
+    normalMap: m.normalMap || null,
+    normalScale: [m.normalScale ? m.normalScale.x : 1, m.normalScale ? m.normalScale.y : 1],
     bumpMap: m.bumpMap || null,
     roughnessMap: m.roughnessMap || null,
     emissiveMap: m.emissiveMap || null,
@@ -510,7 +707,7 @@ function makeMaterial(p) {
     metalness: metal,
     roughness: rough,
     clearcoat: clear,
-    clearcoatRoughness: 0.14,
+    clearcoatRoughness: 0.085,
     flatShading: flat,
     transparent,
     opacity,
@@ -533,28 +730,41 @@ function makeMaterial(p) {
     m.sheenColor = new THREE.Color(g("sheenColor", colorStr));
   }
 
-  // ---- текстуры ----
-  const texName = g("tex", null);
+  // ---- текстуры: явные (`tex`) или автодетализация ----
+  const explicitTex = g("tex", null);
   const texScale = +g("texScale", 1);
-  let bumpOv = p.bump !== undefined ? +p.bump : (preset && preset.bump !== undefined ? +preset.bump : null);
+  const bumpOv = p.bump !== undefined ? +p.bump : (preset && preset.bump !== undefined ? +preset.bump : null);
   const grainOn = g("grain", true);
-  let tx = null;
-  let useMap = false;
-  if (texName && TEX_DEFS[texName]) {
-    tx = getTex(texName, texScale);
-    useMap = !!(tx && tx.def.map) && !transparent && !flat;
-  } else if (grainOn && !flat && !transparent && emit <= 0.35) {
-    tx = getTex("grain", 1);
-    useMap = false;
-    if (bumpOv == null) bumpOv = 0.017;
+  let tx = null, auto = false;
+  if (explicitTex && resolveTexName(explicitTex)) {
+    tx = getTex(explicitTex, texScale);
+  } else if (grainOn) {
+    const at = autoTexFor(p, color, metal, rough, emit, flat, opacity);
+    if (at) { tx = getTex(at, p.autoTexScale != null ? +p.autoTexScale : 1); auto = true; }
   }
   if (tx) {
-    if (useMap && tx.map) m.map = tx.map;
-    if (bumpOv !== 0) { m.bumpMap = tx.bump; m.bumpScale = bumpOv == null ? tx.def.bump : bumpOv; }
-    if (!transparent && tx.rough) m.roughnessMap = tx.rough;
+    const def = tx.def || {};
+    let ns = 0;
+    if (p.normal != null) ns = +p.normal;
+    else if (bumpOv != null) ns = (def.normal || 0.6) * clamp(bumpOv / 0.04, 0.15, 2.6);
+    else ns = def.normal || 0.6;
+    if (auto) ns *= 0.84;
+    if (transparent) {
+      m.map = null;
+      m.normalMap = (explicitTex && tx.normal) ? tx.normal : null;
+      if (m.normalMap) m.normalScale.set(ns * 0.4, ns * 0.4);
+      m.roughnessMap = null;
+    } else {
+      m.map = tx.map || null;
+      m.normalMap = tx.normal || null;
+      if (m.normalMap) m.normalScale.set(ns, ns);
+      m.roughnessMap = tx.rough || null;
+    }
   }
 
   m.userData.giftBase = snapshotMaterial(m);
+  m.userData.texName = tx ? tx.name : null;
+  m.userData.autoTex = auto;
   return m;
 }
 
@@ -909,126 +1119,128 @@ export function disposeGroup(obj) {
 }
 
 /* =========================================================================================
-   СКИНЫ (applySkin): 14 стилей из V25-SPEC §1.2; classic — no-op / возврат к исходному виду.
-   Ключевые поля скина: id (или preset) — выбор стиля; опциональные override-поля:
-   from, to, tint, tintAmt, metal, rough, clear, env, emit, emitColor, iridescence, tex, texScale, bump.
-   Исходные параметры каждого материала сохраняются в material.userData.giftBase, поэтому
-   applySkin можно звать многократно и в любом порядке; classic возвращает базовый вид.
+   СКИНЫ v2 (applySkin): 14 стилей из V25-SPEC §1.2; classic — no-op / возврат к базе.
+   Скины используют новые albedo/normal/roughness/glow-карты: золото — чеканная фольга, неон — тёмная
+   база + неоновая сетка, лёд — морозные кристаллы, космос — галактика, пламя — угли, радуга — голография и т.д.
+   Поля скина: id / preset (выбор стиля); опциональные override-поля: from, to, tint, tintAmt, metal, rough,
+   clear, env, emit, emitColor, iridescence, iroIOR, iroRange, tex, texScale, normal, bump, glowTex.
+   Для известных стилей текстура выбирается пресетом (v2), override `tex` влияет только на неизвестные стили.
+   Исходные параметры материалов сохраняются в material.userData.giftBase — applySkin идемпотентен.
    ========================================================================================= */
 const SKIN_PRESETS = {
   gold: {
-    ramp: ["#8a4a00", "#e8ac2e", "#f8d36a"],
-    metal: 0.95, rough: 0.18, clear: 1, env: 1.55,
-    tex: "brushed", texScale: 1.6, bump: 0.014,
-    emitColor: "#ffd27a", emitBase: 0.07, glow: 0, glowTex: null,
-    sparkle: 1.65, sparkleColor: "#fff3c8",
+    ramp: ["#8f4200", "#e8a11f", "#f8c64a"],
+    metal: 0.9, rough: 0.17, clear: 1, env: 1.0,
+    tex: "foil", texScale: 1.15, normal: 1.15,
+    emitColor: "#ffd27a", emitBase: 0.06, glow: 0, glowTex: null,
+    sparkle: 1.85, sparkleColor: "#fff3c8",
     iridescence: 0, iroIOR: 1.4,
   },
   neon: {
     ramp: ["#05070f", "#101a3a", "#28307a"],
     from: "#22d3ee", to: "#f472b6", grad: true, gradBright: [0.02, 0.1], gradEmissive: true,
-    metal: 0.2, rough: 0.26, clear: 0.55, env: 1.2,
-    tex: "hex", texScale: 0.55, bump: 0.02,
-    emitColor: "#22d3ee", emitBase: 0.6, glow: 1.9, glowTex: "hex",
-    sparkle: 2.0, sparkleColor: null,
+    metal: 0.25, rough: 0.22, clear: 0.9, env: 1.35,
+    tex: "hex", texScale: 0.72, normal: 0.9,
+    emitColor: "#22d3ee", emitBase: 0.6, glow: 2.0, glowTex: "hex",
+    sparkle: 2.2, sparkleColor: null,
     iridescence: 0.15, iroIOR: 1.5,
   },
   ice: {
-    ramp: ["#0c3b6e", "#7dd3fc", "#f0fbff"],
-    metal: 0.1, rough: 0.06, clear: 1, env: 1.7,
-    tex: "frost", texScale: 1.0, bump: 0.022,
-    emitColor: "#9fe3ff", emitBase: 0.1, glow: 0.62, glowTex: "frost",
-    sparkle: 1.7, sparkleColor: "#eaffff",
-    iridescence: 0.22, iroIOR: 1.45,
+    ramp: ["#0a3566", "#6fcdfb", "#eefcff"],
+    metal: 0.14, rough: 0.05, clear: 1, env: 1.65,
+    tex: "frost", texScale: 1.1, normal: 1.05,
+    emitColor: "#9fe3ff", emitBase: 0.1, glow: 0.95, glowTex: "frost",
+    sparkle: 2.0, sparkleColor: "#eaffff",
+    iridescence: 0.35, iroIOR: 1.45,
   },
   candy: {
     ramp: ["#a3123f", "#fb7185", "#ffe066"],
-    metal: 0.08, rough: 0.12, clear: 1, env: 1.5,
-    tex: "dots", texScale: 1.0, bump: 0.02,
-    emitColor: "#ffe3ea", emitBase: 0.1, glow: 0.4, glowTex: "dots",
-    sparkle: 1.65, sparkleColor: "#fffbe0",
+    metal: 0.06, rough: 0.08, clear: 1, env: 1.65,
+    tex: "candy", texScale: 1.2, normal: 0.55,
+    emitColor: "#ffe3ea", emitBase: 0.1, glow: 0.5, glowTex: "dots",
+    sparkle: 1.9, sparkleColor: "#fffbe0",
     iridescence: 0.3, iroIOR: 1.5,
   },
   chrome: {
-    ramp: ["#333c4e", "#9aa7bb", "#ffffff"],
-    metal: 1, rough: 0.05, clear: 1, env: 1.88,
-    tex: "brushed", texScale: 2.4, bump: 0.007,
+    ramp: ["#2c3444", "#98a5b9", "#ffffff"],
+    metal: 1, rough: 0.04, clear: 1, env: 1.85,
+    tex: "brushed", texScale: 2.6, normal: 0.28,
     emitColor: "#ffffff", emitBase: 0, glow: 0, glowTex: null,
-    sparkle: 1.5, sparkleColor: "#ffffff",
+    sparkle: 1.7, sparkleColor: "#ffffff",
     iridescence: 0, iroIOR: 1.4,
   },
   sakura: {
-    ramp: ["#b03a63", "#f9a8d4", "#fff1f7"],
-    metal: 0.2, rough: 0.2, clear: 1, env: 1.38,
-    tex: "fabric", texScale: 1.2, bump: 0.018,
-    emitColor: "#ffc2dd", emitBase: 0.09, glow: 0.42, glowTex: "stars",
-    sparkle: 1.55, sparkleColor: "#fff5fa",
-    iridescence: 0.42, iroIOR: 1.55,
+    ramp: ["#a8325c", "#f9a8d4", "#fff1f7"],
+    metal: 0.18, rough: 0.19, clear: 1, env: 1.5,
+    tex: "pearl", texScale: 1.5, normal: 0.4,
+    emitColor: "#ffc2dd", emitBase: 0.09, glow: 0.55, glowTex: "stars",
+    sparkle: 1.8, sparkleColor: "#fff5fa",
+    iridescence: 0.5, iroIOR: 1.55,
   },
   obsidian: {
     ramp: ["#04050b", "#141a2e", "#3a3466"],
-    metal: 0.72, rough: 0.08, clear: 1, env: 1.6,
-    tex: "grain", texScale: 2.2, bump: 0.008,
-    emitColor: "#8b5cf6", emitBase: 0.16, glow: 0.8, glowTex: "stars",
-    sparkle: 1.85, sparkleColor: "#e9dcff",
-    iridescence: 0.35, iroIOR: 1.6,
+    metal: 0.72, rough: 0.06, clear: 1, env: 1.55,
+    tex: "marble", texScale: 1.5, normal: 0.5,
+    emitColor: "#8b5cf6", emitBase: 0.16, glow: 1.15, glowTex: "marble",
+    sparkle: 2.1, sparkleColor: "#e9dcff",
+    iridescence: 0.4, iroIOR: 1.6,
   },
   toxic: {
     ramp: ["#14532d", "#65d64a", "#e2ff9e"],
     from: "#a3e635", to: "#16a34a", grad: true, gradBright: [0.3, 0.88], gradEmissive: true,
-    metal: 0.15, rough: 0.18, clear: 1, env: 1.45,
-    tex: "hex", texScale: 1.5, bump: 0.022,
-    emitColor: "#a3e635", emitBase: 0.3, glow: 1.0, glowTex: "hex",
-    sparkle: 1.75, sparkleColor: null,
-    iridescence: 0.18, iroIOR: 1.45,
+    metal: 0.18, rough: 0.16, clear: 1, env: 1.55,
+    tex: "hex", texScale: 1.3, normal: 1.0,
+    emitColor: "#a3e635", emitBase: 0.3, glow: 1.15, glowTex: "hex",
+    sparkle: 2.0, sparkleColor: null,
+    iridescence: 0.2, iroIOR: 1.45,
   },
   cosmic: {
     ramp: ["#0a0720", "#312e81", "#8b5cf6"],
     from: "#312e81", to: "#7c3aed", grad: true, gradBright: [0.62, 1.15], gradEmissive: false,
-    metal: 0.5, rough: 0.16, clear: 1, env: 1.58,
-    tex: "stars", texScale: 0.9, bump: 0.012,
-    emitColor: "#9d7bff", emitBase: 0.22, glow: 1.15, glowTex: "stars",
-    sparkle: 1.9, sparkleColor: "#efe8ff",
-    iridescence: 0.5, iroIOR: 1.6,
+    metal: 0.5, rough: 0.13, clear: 1, env: 1.55,
+    tex: "galaxy", texScale: 1.2, normal: 0.3,
+    emitColor: "#9d7bff", emitBase: 0.22, glow: 1.35, glowTex: "galaxy",
+    sparkle: 2.1, sparkleColor: "#efe8ff",
+    iridescence: 0.55, iroIOR: 1.6,
   },
   flame: {
     ramp: ["#7c1d0a", "#f97316", "#ffe08a"],
     from: "#f97316", to: "#ef4444", grad: true, gradBright: [0.42, 1.0], gradEmissive: true,
-    metal: 0.55, rough: 0.25, clear: 1, env: 1.4,
-    tex: "ember", texScale: 1.5, bump: 0.018,
-    emitColor: "#ff7a1a", emitBase: 0.35, glow: 1.05, glowTex: "ember",
-    sparkle: 1.9, sparkleColor: "#fff0b8",
+    metal: 0.5, rough: 0.2, clear: 1, env: 1.55,
+    tex: "ember", texScale: 1.2, normal: 0.6,
+    emitColor: "#ff7a1a", emitBase: 0.35, glow: 1.35, glowTex: "ember",
+    sparkle: 2.1, sparkleColor: "#fff0b8",
     iridescence: 0.15, iroIOR: 1.45,
   },
   rainbow: {
     rainbow: true,
-    metal: 0.8, rough: 0.12, clear: 1, env: 1.72,
-    tex: "water", texScale: 1.2, bump: 0.014,
-    emitColor: "#ffffff", emitBase: 0.08, glow: 0.3, glowTex: "water",
-    sparkle: 1.75, sparkleColor: null,
+    metal: 0.85, rough: 0.1, clear: 1, env: 1.65,
+    tex: "holo", texScale: 1.2, normal: 0.55,
+    emitColor: "#ffffff", emitBase: 0.08, glow: 0.6, glowTex: "holo",
+    sparkle: 1.95, sparkleColor: null,
     iridescence: 1, iroIOR: 1.75, iroRange: [90, 680],
     from: "#f472b6", to: "#38bdf8", gradEmissive: true,
   },
   aurora: {
     ramp: ["#0b3b4a", "#2dd4bf", "#e9d5ff"],
     from: "#2dd4bf", to: "#a855f7", grad: true, gradBright: [0.42, 1.0], gradEmissive: true,
-    metal: 0.55, rough: 0.16, clear: 1, env: 1.58,
-    tex: "water", texScale: 1.2, bump: 0.016,
-    emitColor: "#2dd4bf", emitBase: 0.3, glow: 1.05, glowTex: "water",
-    sparkle: 1.85, sparkleColor: null,
-    iridescence: 0.65, iroIOR: 1.6, iroRange: [120, 620],
+    metal: 0.55, rough: 0.13, clear: 1, env: 1.55,
+    tex: "holo", texScale: 1.25, normal: 0.5,
+    emitColor: "#2dd4bf", emitBase: 0.3, glow: 1.15, glowTex: "water",
+    sparkle: 2.05, sparkleColor: null,
+    iridescence: 0.7, iroIOR: 1.6, iroRange: [120, 620],
   },
   celestial: {
-    ramp: ["#7a4a08", "#f2c552", "#fff3c4"],
-    metal: 0.9, rough: 0.14, clear: 1, env: 1.82,
-    tex: "stars", texScale: 0.9, bump: 0.012,
-    emitColor: "#ffe07a", emitBase: 0.16, glow: 1.25, glowTex: "stars",
-    sparkle: 2.0, sparkleColor: "#fffbe8",
-    iridescence: 0.55, iroIOR: 1.6, iroRange: [130, 600],
+    ramp: ["#844a05", "#f0bd45", "#ffe9a8"],
+    metal: 0.9, rough: 0.13, clear: 1, env: 1.08,
+    tex: "foil", texScale: 1.15, normal: 1.0,
+    emitColor: "#ffe07a", emitBase: 0.16, glow: 1.5, glowTex: "stars",
+    sparkle: 2.3, sparkleColor: "#fffbe8",
+    iridescence: 0.6, iroIOR: 1.6, iroRange: [130, 600],
   },
 };
 
-const _cA = new THREE.Color(), _cB = new THREE.Color(), _cC = new THREE.Color();
+const _cB = new THREE.Color();
 const _v3 = new THREE.Vector3();
 
 function hexMix(a, b, t) {
@@ -1042,20 +1254,7 @@ function rampAt(out, ramp, t) {
   return out.set(ramp[1]).lerp(_cB.set(ramp[2]), smoothstep((tt - 0.5) * 2));
 }
 
-/* Алиасы текстур из данных скинов (gifts-data.js) на процедурные текстуры кита. */
-const TEX_ALIAS = { holo: "water", sparkle: "stars", sparkles: "stars", hologram: "water", holographic: "water" };
-
-/* Bump в объекте скина: маленькое значение (<= 0.12) — прямой bumpScale; больше — относительная
-   сила рельефа 0..1 (0.2–0.35 из gifts-data), масштабирующая базовый bump выбранной текстуры. */
-function skinBumpScale(sk, tx) {
-  const base = tx ? (tx.def.bump || 0.02) : 0.02;
-  if (sk.bump == null) return tx ? base : 0;
-  if (sk.bump <= 0.12) return sk.bump;
-  return base * clamp(0.5 + sk.bump * 1.5, 0.4, 2.0);
-}
-
-/* Нормализует объект скина в полный дескриптор. null → classic/no-op.
-   Поддерживаются объекты из SANDI_GIFTS.SKINS (поля style:{...} или плоские) и строковый id. */
+/* Нормализует объект скина в полный дескриптор. null → classic/no-op. */
 function resolveSkin(skin) {
   if (!skin) return null;
   if (typeof skin === "string") skin = { id: skin };
@@ -1067,44 +1266,45 @@ function resolveSkin(skin) {
   if (typeof presetRaw === "string" && presetRaw.trim().toLowerCase() === "classic") return null;
   const key = String(typeof presetRaw === "string" ? presetRaw : (skin.id || "")).trim().toLowerCase();
   let d = SKIN_PRESETS[key] || SKIN_PRESETS[idRaw] || null;
+  const known = !!d;
   if (d) d = Object.assign({}, d);
   else {
     const from = skin.from || "#c4b5fd", to = skin.to || "#7c3aed";
     d = {
       ramp: [hexMix(to, "#000000", 0.55), hexMix(to, from, 0.55), from],
-      metal: 0.6, rough: 0.2, clear: 1, env: 1.45,
-      tex: "grain", texScale: 1.3, bump: 0.018,
+      metal: 0.6, rough: 0.2, clear: 1, env: 1.5,
+      tex: "grain", texScale: 1.3, normal: 0.7,
       emitColor: from, emitBase: 0.12, glow: 0, glowTex: null,
-      sparkle: 1.6, sparkleColor: "#ffffff", iridescence: 0.2, iroIOR: 1.5,
+      sparkle: 1.7, sparkleColor: "#ffffff", iridescence: 0.2, iroIOR: 1.5,
     };
   }
   if (typeof presetRaw === "object" && presetRaw) Object.assign(d, presetRaw);
 
-  // from/to (для градиентных скинов) — берём из данных, если заданы
   const origFrom = skin.from || d.from || null;
   const origTo = skin.to || d.to || null;
   if (d.grad) { d.from = origFrom || d.from; d.to = origTo || d.to; }
 
-  // явные override-поля из объекта скина (gifts-data.js): используем, только если заданы
-  if (ov("metal") != null) d.metal = clamp(+ov("metal"), 0, 1);
+  // override-поля из данных скина (gifts-data.js / style).
+  // v2: для известных стилей metal/env откалиброваны пресетом под новое HDRI-окружение
+  // (иначе золото/серебро ловят холодные софтбоксы и уходят в зелень); rough/clear/tint/emit — из данных.
+  if (ov("metal") != null && !known) d.metal = clamp(+ov("metal"), 0, 1);
   if (ov("rough") != null) d.rough = clamp(+ov("rough"), 0.02, 1);
   if (ov("clear") != null) d.clear = clamp(+ov("clear"), 0, 1);
-  // env и emit из данных — «пол» (можно поднять, но не заглушить настроенный пресет)
-  if (ov("env") != null) d.env = Math.max(d.env || 0, +ov("env"));
+  if (ov("env") != null && !known) d.env = Math.max(d.env || 0, +ov("env"));
   if (ov("iridescence") != null) d.iridescence = clamp(+ov("iridescence"), 0, 1);
   if (ov("iro") != null) d.iridescence = clamp(+ov("iro"), 0, 1);
   if (ov("iroIOR") != null) d.iroIOR = +ov("iroIOR");
   if (ov("bump") != null) d.bump = +ov("bump");
-  if (ov("tex") !== undefined) {
+  if (ov("normal") != null) d.normal = +ov("normal");
+  if (ov("texScale") != null) d.texScale = +ov("texScale");
+  // v2: для известных стилей текстуру выбирает пресет (золото — фольга, космос — галактика и т.д.);
+  // override tex применяем только к неизвестным/кастомным стилям
+  if (!known && ov("tex") !== undefined) {
     const tv = ov("tex");
     if (tv === null || tv === false || tv === "") d.tex = null;
-    else {
-      const nm = String(tv).toLowerCase();
-      const mapped = TEX_DEFS[nm] ? nm : TEX_ALIAS[nm];
-      if (mapped && TEX_DEFS[mapped]) d.tex = mapped;
-    }
+    else { const nm = resolveTexName(tv); if (nm) d.tex = nm; }
   }
-  if (ov("texScale") != null) d.texScale = +ov("texScale");
+  if (known && d.tex) d.tex = resolveTexName(d.tex) || d.tex;
   if (ov("emit") != null) {
     const e = Math.max(0, +ov("emit"));
     if (d.glowTex) d.glow = Math.max(d.glow == null ? 0 : d.glow, e);
@@ -1115,12 +1315,11 @@ function resolveSkin(skin) {
   if (ov("glowTex") !== undefined) {
     const gt = ov("glowTex");
     if (!gt) d.glowTex = null;
-    else { const nm = String(gt).toLowerCase(); d.glowTex = TEX_DEFS[nm] ? nm : (TEX_ALIAS[nm] || null); }
+    else { const nm = resolveTexName(gt); if (nm) d.glowTex = nm; }
   }
   if (Array.isArray(ov("gradBright"))) d.gradBright = ov("gradBright");
   if (Array.isArray(ov("iroRange"))) d.iroRange = ov("iroRange");
 
-  // градиент свечения: emitColor из данных становится началом градиента, конец — исходный to с примесью
   if (d.gradEmissive) {
     const ec = ov("emitColor");
     if (ec) {
@@ -1136,11 +1335,9 @@ function resolveSkin(skin) {
   if (tint && !d.rainbow) {
     const amt = ov("tintAmt") == null ? 0.65 : clamp(+ov("tintAmt"), 0, 1);
     if (d.grad && d.from && d.to) {
-      // градиент: tint подмешиваем к началу сильнее, к концу — слабее, чтобы сохранить двухцветность
       d.from = hexMix(d.from, tint, amt);
       d.to = hexMix(d.to, tint, amt * 0.12);
     } else if (d.ramp) {
-      // у ramp светлый конец (F0 металла) тонируем слабее — так золото/хром остаются насыщенными
       const tr = [hexMix(tint, "#000000", 0.62), tint, hexMix(tint, "#ffffff", 0.55)];
       d.ramp = d.ramp.map((c, i) => hexMix(c, tr[i], i === 2 ? amt * 0.45 : amt));
     }
@@ -1158,9 +1355,14 @@ function restoreBase(m) {
   m.color.copy(b.color);
   m.emissive.copy(b.emissive);
   m.map = b.map;
-  m.bumpMap = b.bumpMap;
-  m.roughnessMap = b.roughnessMap;
-  m.emissiveMap = b.emissiveMap;
+  m.normalMap = b.normalMap || null;
+  if (m.normalScale) {
+    if (b.normalScale) m.normalScale.set(b.normalScale[0], b.normalScale[1]);
+    else m.normalScale.set(1, 1);
+  }
+  m.bumpMap = b.bumpMap || null;
+  m.roughnessMap = b.roughnessMap || null;
+  m.emissiveMap = b.emissiveMap || null;
   m.bumpScale = b.bumpScale;
   for (const k of _BASE_KEYS) { if (b[k] !== undefined) m[k] = b[k]; }
   if (b.iridescenceThicknessRange && "iridescenceThicknessRange" in m) {
@@ -1191,7 +1393,7 @@ function skinColorAt(out, sk, tt, u, bright) {
 function skinEmitAt(out, sk, tt, u) {
   if (sk.rainbow) {
     const h = (0.005 + u * 0.93 + 1) % 1;
-    return out.setHSL(h, 0.55, 0.62);
+    return out.setHSL(h, 0.58, 0.62);
   }
   if (sk.gradEmissive) {
     const a = sk.emitFrom || sk.from, b = sk.emitTo || sk.to;
@@ -1205,7 +1407,7 @@ function skinSparkleAt(out, sk, tt, u) {
   if (sk.sparkleColor) return out.set(sk.sparkleColor);
   if (sk.rainbow) {
     const h = (0.005 + u * 0.93 + 1) % 1;
-    return out.setHSL(h, 0.55, 0.8);
+    return out.setHSL(h, 0.58, 0.8);
   }
   if (sk.gradEmissive) {
     const a = sk.emitFrom || sk.from, b = sk.emitTo || sk.to;
@@ -1213,6 +1415,14 @@ function skinSparkleAt(out, sk, tt, u) {
   }
   out.set(sk.emitColor || (sk.ramp ? sk.ramp[2] : "#ffffff")).lerp(_cB.set("#ffffff"), 0.42);
   return out;
+}
+
+function skinNormalScale(sk, tx) {
+  const base = tx ? (tx.def.normal || 0.6) : 0.6;
+  if (sk.normal != null) return clamp(+sk.normal, 0, 3);
+  if (sk.bump == null) return base * 0.95;
+  if (sk.bump <= 0.12) return clamp(sk.bump / 0.04, 0.15, 2.6) * base;
+  return clamp(0.68 + sk.bump * 1.35, 0.5, 1.8) * base;
 }
 
 function applySkinMaterial(m, sk, u) {
@@ -1232,10 +1442,11 @@ function applySkinMaterial(m, sk, u) {
   let glowTx = null;
   if (sk.glowTex) {
     try {
-      const gScale = (sk.glowTex === sk.tex) ? (sk.texScale == null ? 1 : sk.texScale) : 0.85;
+      const gScale = (sk.glowTex === sk.tex) ? (sk.texScale == null ? 1 : sk.texScale) : 0.9;
       glowTx = getTex(sk.glowTex, gScale);
     } catch { glowTx = null; }
   }
+  const ns = tx ? skinNormalScale(sk, tx) : 0;
 
   if (isGlow) {
     // искры/свечение/глаза: остаются яркими, но перекрашиваются в тон скина
@@ -1249,7 +1460,8 @@ function applySkinMaterial(m, sk, u) {
       m.iridescence = Math.min(1, (sk.iridescence || 0) * 0.4);
       m.iridescenceIOR = sk.iroIOR || 1.4;
     }
-    m.map = null; m.bumpMap = null; m.roughnessMap = null; m.bumpScale = 0;
+    m.map = null; m.normalMap = null; m.bumpMap = null; m.roughnessMap = null; m.bumpScale = 0;
+    if (m.normalScale) m.normalScale.set(1, 1);
     m.emissiveMap = null;
     m.emissive.copy(spark);
     m.emissiveIntensity = Math.max(1.35, sk.sparkle == null ? 1.6 : sk.sparkle);
@@ -1266,13 +1478,14 @@ function applySkinMaterial(m, sk, u) {
       m.iridescenceIOR = sk.iroIOR || 1.4;
     }
     m.map = null;
-    m.bumpMap = tx ? tx.bump : null;
-    m.bumpScale = tx ? Math.max(0.002, skinBumpScale(sk, tx) * 0.5) : 0;
+    m.normalMap = tx ? tx.normal : null;
+    if (m.normalScale) m.normalScale.set(ns * 0.5, ns * 0.5);
+    m.bumpMap = null; m.bumpScale = 0;
     m.roughnessMap = null;
     if (glowTx && glowTx.glow) {
       m.emissiveMap = glowTx.glow;
       m.emissive.copy(emit);
-      m.emissiveIntensity = Math.min(0.7, (sk.glow == null ? 0.3 : sk.glow) * 0.6);
+      m.emissiveIntensity = Math.min(0.8, (sk.glow == null ? 0.3 : sk.glow) * 0.65);
     } else {
       m.emissiveMap = null;
       m.emissive.copy(emit);
@@ -1284,7 +1497,7 @@ function applySkinMaterial(m, sk, u) {
     m.metalness = sk.metal;
     m.roughness = sk.rough;
     m.clearcoat = sk.clear == null ? 1 : sk.clear;
-    m.clearcoatRoughness = 0.08;
+    m.clearcoatRoughness = 0.07;
     m.envMapIntensity = sk.env;
     if ("iridescence" in m) {
       m.iridescence = sk.iridescence || 0;
@@ -1293,12 +1506,14 @@ function applySkinMaterial(m, sk, u) {
     }
     if (tx) {
       m.map = tx.map || null;
-      m.bumpMap = tx.bump || null;
-      m.bumpScale = skinBumpScale(sk, tx);
+      m.normalMap = tx.normal || null;
+      if (m.normalScale) m.normalScale.set(ns, ns);
       m.roughnessMap = tx.rough || null;
     } else {
-      m.map = null; m.bumpMap = null; m.roughnessMap = null; m.bumpScale = 0;
+      m.map = null; m.normalMap = null; m.roughnessMap = null;
+      if (m.normalScale) m.normalScale.set(1, 1);
     }
+    m.bumpMap = null; m.bumpScale = 0;
     if (glowTx && glowTx.glow) {
       m.emissiveMap = glowTx.glow;
       m.emissive.copy(emit);
@@ -1310,7 +1525,6 @@ function applySkinMaterial(m, sk, u) {
     }
   }
   if (m.sheenColor) m.sheenColor.copy(m.color);
-  // прозрачность/режим — как в исходном материале
   m.transparent = b.transparent;
   m.opacity = b.opacity;
   m.depthWrite = b.depthWrite;
@@ -1318,7 +1532,7 @@ function applySkinMaterial(m, sk, u) {
 }
 
 /* applySkin(group, skin): применяет скин ко всей группе. skin — объект из SANDI_GIFTS.SKINS
-   (или строка id). classic / null / undefined → возвращает исходный (базовый) вид. */
+   (или строка id, или {id}). classic / null / undefined → возвращает исходный (базовый) вид. */
 export function applySkin(group, skin) {
   if (!group || typeof group.traverse !== "function") return group;
   let sk = null;
@@ -1343,8 +1557,6 @@ export function applySkin(group, skin) {
         uPos = clamp(ux * 0.68 + uy * 0.32, 0, 1);
       }
     } catch { uPos = 0.5; }
-    // для градиентных/радужных скинов добавляем «разброс по деталям», чтобы даже компактные
-    // модели (сердце, корона) получали несколько оттенков, а не один тон
     const uIdx = ((idx * 0.37 + 0.11) % 1);
     const u = !sk ? uPos
       : sk.rainbow ? uIdx
@@ -1384,6 +1596,7 @@ export function skinToMaterialPreset(skin) {
     glowTex: sk.glowTex || null,
     tex: sk.tex || null,
     texScale: sk.texScale == null ? 1 : sk.texScale,
+    normal: sk.normal == null ? null : sk.normal,
     bump: sk.bump == null ? null : sk.bump,
     sparkle: sk.sparkle == null ? 1.6 : sk.sparkle,
     sparkleColor: sk.sparkleColor || null,
@@ -1397,48 +1610,68 @@ export function skinToMaterialPreset(skin) {
 }
 
 /* =========================================================================================
-   СТУДИЯ
+   СТУДИЯ v2: HDRI-подобное окружение (тёмная студия + крупные софтбоксы), тёплый ключевой,
+   холодный заполняющий и контровой свет, мягкая контактная тень, ACES, суперсэмплинг и bloom.
    ========================================================================================= */
 function makeEnvTexture() {
   const c = document.createElement("canvas");
   c.width = 1024; c.height = 512;
   const x = c.getContext("2d");
-  // небо/горизонт: тёплый верх, холодная середина, тёмный низ — для выразительных бликов на металле
+  // тёмная студия: верх чуть светлее, низ почти чёрный
   const sky = x.createLinearGradient(0, 0, 0, 512);
-  sky.addColorStop(0.0, "#fffdf6");
-  sky.addColorStop(0.26, "#eef2ff");
-  sky.addColorStop(0.46, "#c3d2ff");
-  sky.addColorStop(0.60, "#7d84c8");
-  sky.addColorStop(0.76, "#2c2f5c");
-  sky.addColorStop(1.0, "#0a0c1c");
+  sky.addColorStop(0.0, "#3b4256");
+  sky.addColorStop(0.28, "#1e2433");
+  sky.addColorStop(0.5, "#121722");
+  sky.addColorStop(0.72, "#0a0e16");
+  sky.addColorStop(1.0, "#04060b");
   x.fillStyle = sky; x.fillRect(0, 0, 1024, 512);
 
-  const blob = (cx, cy, r, col, a) => {
-    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, col); g.addColorStop(1, "rgba(0,0,0,0)");
-    x.globalAlpha = a; x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
-  };
-  // софтбоксы: тёплый ключевой, холодный контровой, розовый и мятный акценты
-  blob(748, 104, 118, "#fff6dc", 1.0);
-  blob(820, 168, 190, "#ffe8c4", 0.75);
-  blob(170, 132, 130, "#dbe8ff", 1.0);
-  blob(86, 210, 200, "#b9c8ff", 0.8);
-  blob(452, 350, 280, "#ffc9e6", 0.42);
-  blob(960, 308, 150, "#a8ffd9", 0.5);
-  blob(520, 28, 90, "#ffffff", 0.95);
-  blob(660, 420, 170, "#8f9cff", 0.32);
-
-  // мягкие «панели» софтбоксов (прямоугольники со скруглением)
-  const panel = (px, py, w, h, col, a) => {
-    x.globalAlpha = a; x.fillStyle = col;
-    x.beginPath();
-    const rr = 16;
-    x.moveTo(px + rr, py); x.arcTo(px + w, py, px + w, py + h, rr); x.arcTo(px + w, py + h, px, py + h, rr);
-    x.arcTo(px, py + h, px, py, rr); x.arcTo(px, py, px + w, py, rr); x.closePath(); x.fill();
+  // мягкий эллиптический софтбокс (радиальный градиент, без фильтров — быстро)
+  const box = (cx, cy, rx, ry, col, a, core = 0.3) => {
+    x.save();
+    x.translate(cx, cy);
+    x.scale(rx, ry);
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, col);
+    g.addColorStop(core, col);
+    g.addColorStop(0.62, col);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.globalAlpha = a;
+    x.fillStyle = g;
+    x.beginPath(); x.arc(0, 0, 1, 0, Math.PI * 2); x.fill();
+    x.restore();
     x.globalAlpha = 1;
   };
-  panel(700, 58, 96, 64, "#fff7e4", 0.85);
-  panel(120, 92, 74, 52, "#e6eeff", 0.8);
+  const strip = (px, py, w, h, col, a) => {
+    const g = x.createLinearGradient(px, py, px, py + h);
+    g.addColorStop(0, col); g.addColorStop(0.5, col); g.addColorStop(1, "rgba(0,0,0,0)");
+    x.globalAlpha = a; x.fillStyle = g; x.fillRect(px, py, w, h); x.globalAlpha = 1;
+  };
+
+  // тёплый ключевой софтбокс (справа-сверху) + гало
+  box(760, 118, 320, 220, "#ffd9a8", 0.5, 0.15);
+  box(760, 112, 148, 96, "#fff6e2", 1.0, 0.42);
+  box(792, 124, 70, 40, "#ffffff", 0.95, 0.35);
+  // холодный заполняющий (слева)
+  box(186, 168, 300, 230, "#9db8ff", 0.42, 0.15);
+  box(190, 164, 168, 128, "#dbe8ff", 0.95, 0.42);
+  box(172, 176, 80, 58, "#ffffff", 0.85, 0.35);
+  // мягкий фронтальный (для широких бликов)
+  box(520, 150, 150, 76, "#fff8ec", 0.55, 0.2);
+  // цветной контровой: розовый и циан
+  box(468, 338, 160, 76, "#ff6ac8", 0.72, 0.25);
+  box(952, 300, 78, 92, "#5ff0ff", 0.82, 0.3);
+  // тёплый нижний отскок
+  box(320, 448, 380, 56, "#8a5a36", 0.5, 0.2);
+  // яркие полосы-лампы сверху
+  strip(350, 18, 320, 26, "#ffffff", 0.85);
+  strip(70, 56, 150, 14, "#eaf2ff", 0.75);
+  strip(890, 46, 100, 12, "#ffd9a8", 0.7);
+  // маленькие яркие блики (искры отражений на металле/стекле)
+  for (const [gx, gy, gr, gc, ga] of [
+    [806, 250, 11, "#ffffff", 1.0], [246, 330, 10, "#fff2d8", 0.95], [566, 116, 8, "#ffffff", 0.9],
+    [634, 262, 7, "#cfe0ff", 0.9], [420, 92, 9, "#fff6e2", 0.9], [980, 190, 7, "#ffffff", 0.9],
+  ]) box(gx, gy, gr * 3.2, gr * 3.2, gc, ga, 0.22);
 
   const tex = new THREE.CanvasTexture(c);
   tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -1456,11 +1689,11 @@ function getShadowTexture() {
   const x = c.getContext("2d");
   x.clearRect(0, 0, 512, 512);
   const g = x.createRadialGradient(256, 256, 0, 256, 256, 250);
-  g.addColorStop(0.0, "rgba(3,5,14,0.82)");
-  g.addColorStop(0.28, "rgba(3,5,14,0.64)");
-  g.addColorStop(0.52, "rgba(3,5,14,0.36)");
-  g.addColorStop(0.74, "rgba(3,5,14,0.14)");
-  g.addColorStop(0.9, "rgba(3,5,14,0.035)");
+  g.addColorStop(0.0, "rgba(3,5,14,0.86)");
+  g.addColorStop(0.28, "rgba(3,5,14,0.68)");
+  g.addColorStop(0.52, "rgba(3,5,14,0.38)");
+  g.addColorStop(0.74, "rgba(3,5,14,0.15)");
+  g.addColorStop(0.9, "rgba(3,5,14,0.04)");
   g.addColorStop(1.0, "rgba(3,5,14,0)");
   x.fillStyle = g;
   x.fillRect(0, 0, 512, 512);
@@ -1477,32 +1710,33 @@ export function createStage(canvas, size = 448) {
   renderer.setSize(size, size, false);
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
   const env = makeEnvTexture();
   scene.environment = env;
-  scene.environmentIntensity = 0.78;
+  scene.environmentIntensity = 1.36;
 
   const camera = new THREE.PerspectiveCamera(31, 1, 0.1, 100);
   camera.position.set(0, 0.62, 5.75);
   camera.lookAt(0, -0.02, 0);
 
-  // тёплый ключевой, холодный контровой, мягкий заполняющий + лёгкий верхний холодный
-  const key = new THREE.DirectionalLight(0xfff1dc, 2.0); key.position.set(3.4, 5.2, 4.6); scene.add(key);
-  const rim = new THREE.DirectionalLight(0x8fb2ff, 1.72); rim.position.set(-4.4, 2.2, -3.6); scene.add(rim);
-  const warm = new THREE.DirectionalLight(0xffd7c0, 0.68); warm.position.set(0.8, -2.4, 3.8); scene.add(warm);
-  const top = new THREE.DirectionalLight(0xbfd4ff, 0.3); top.position.set(0, 5.0, -2.0); scene.add(top);
-  const ambient = new THREE.AmbientLight(0xffffff, 0.24); scene.add(ambient);
+  // тёплый ключевой, холодный заполняющий, контровой (холодный + тёплый), верхний, ambient
+  const key = new THREE.DirectionalLight(0xfff2dc, 2.6); key.position.set(3.4, 5.4, 4.6); scene.add(key);
+  const fill = new THREE.DirectionalLight(0xbfd4ff, 1.1); fill.position.set(-4.6, 2.0, 3.4); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0x9db4ff, 2.35); rim.position.set(-4.4, 2.6, -3.8); scene.add(rim);
+  const warm = new THREE.DirectionalLight(0xffb27a, 1.1); warm.position.set(2.6, 1.4, -4.4); scene.add(warm);
+  const top = new THREE.DirectionalLight(0xcfe0ff, 0.4); top.position.set(0, 5.0, -2.0); scene.add(top);
+  const ambient = new THREE.AmbientLight(0xffffff, 0.2); scene.add(ambient);
 
-  // мягкая контактная тень под моделью (видна и в PNG, и в viewer)
+  // мягкая контактная тень под моделью
   const shadowGeo = new THREE.PlaneGeometry(5.0, 5.0);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: getShadowTexture(),
     color: 0xffffff,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.95,
     depthWrite: false,
     toneMapped: false,
     side: THREE.DoubleSide,
@@ -1515,7 +1749,14 @@ export function createStage(canvas, size = 448) {
   contactShadow.userData.isContactShadow = true;
   scene.add(contactShadow);
 
-  return { renderer, scene, camera, canvas, size, key, rim, warm, top, ambient, env, contactShadow, shadowMat, shadowGeo };
+  const stage = {
+    renderer, scene, camera, canvas, size, key, rim, warm, fill, top, ambient, env,
+    contactShadow, shadowMat, shadowGeo,
+    supersample: 2,   // PNG: рендер в 2× и даунскейл; viewer рендерит напрямую (dpr≤2 у клиента)
+    bloom: true,      // PNG: мягкое свечение ярких участков/эмиссивов
+    render() { renderer.render(scene, camera); },
+  };
+  return stage;
 }
 
 /* Освобождает ресурсы студии (env, тень, renderer). */
@@ -1563,16 +1804,97 @@ function restoreShadow(stage, saved) {
   }
 }
 
-/* renderRecipePng(stage, recipe, yawDeg, size, canvasOut, skin):
-   старые 5 аргументов работают как раньше; 6-й (skin) — необязательный скин для тестового рендера. */
-export function renderRecipePng(stage, recipe, yawDeg = -24, size, canvasOut, skin) {
-  const canvas = canvasOut || stage.canvas;
-  const sizeOut = size || stage.size;
-  const prevSize = stage.size;
-  if (sizeOut !== prevSize || stage.renderer.domElement !== canvas) {
-    stage.renderer.setSize(sizeOut, sizeOut, false);
-    stage.size = sizeOut;
+/* Качественный даунскейл (2 ступени, imageSmoothingQuality=high). */
+function downscaleCanvas(srcCanvas, sizeOut) {
+  const out = document.createElement("canvas");
+  out.width = out.height = sizeOut;
+  const octx = out.getContext("2d");
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = "high";
+  const sw = srcCanvas.width || sizeOut;
+  if (sw > sizeOut * 1.35) {
+    const ms = Math.round(sizeOut * 1.4);
+    const mid = document.createElement("canvas");
+    mid.width = mid.height = ms;
+    const mctx = mid.getContext("2d");
+    mctx.imageSmoothingEnabled = true;
+    mctx.imageSmoothingQuality = "high";
+    mctx.drawImage(srcCanvas, 0, 0, ms, ms);
+    octx.drawImage(mid, 0, 0, sizeOut, sizeOut);
+  } else {
+    octx.drawImage(srcCanvas, 0, 0, sizeOut, sizeOut);
   }
+  return out;
+}
+
+/* Bloom: bright-pass (порог по яркости) → blur (Canvas2D filter) → screen поверх базы.
+   Работает только для PNG; в viewer не используется (быстро, без тяжёлых пассов). */
+function applyBloom(srcCanvas, size) {
+  try {
+    if (typeof document === "undefined") return srcCanvas;
+    const half = Math.max(112, Math.round(size / 2));
+    const bp = document.createElement("canvas");
+    bp.width = bp.height = half;
+    const bctx = bp.getContext("2d");
+    bctx.imageSmoothingEnabled = true;
+    bctx.imageSmoothingQuality = "high";
+    bctx.drawImage(srcCanvas, 0, 0, half, half);
+    const img = bctx.getImageData(0, 0, half, half);
+    const d = img.data;
+    const TH = 0.7, SPAN = 0.32;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3];
+      if (!a) continue;
+      const l = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      let k = (l - TH) / SPAN;
+      if (k <= 0) { d[i + 3] = 0; continue; }
+      if (k > 1) k = 1;
+      k = k * k * (3 - 2 * k);
+      d[i] = Math.min(255, d[i] * k * 1.2 + 24 * k);
+      d[i + 1] = Math.min(255, d[i + 1] * k * 1.2 + 24 * k);
+      d[i + 2] = Math.min(255, d[i + 2] * k * 1.2 + 24 * k);
+      d[i + 3] = Math.min(255, a * Math.min(1, k * 1.15));
+    }
+    bctx.putImageData(img, 0, 0);
+
+    const mkGlow = (radius) => {
+      const gc = document.createElement("canvas");
+      gc.width = gc.height = size;
+      const gx = gc.getContext("2d");
+      gx.imageSmoothingEnabled = true;
+      gx.imageSmoothingQuality = "high";
+      try { gx.filter = "blur(" + Math.max(1, Math.round(radius)) + "px)"; } catch {}
+      gx.drawImage(bp, 0, 0, size, size);
+      try { gx.filter = "none"; } catch {}
+      return gc;
+    };
+    const glowWide = mkGlow(size * 0.019);
+    const glowTight = mkGlow(size * 0.008);
+
+    const out = document.createElement("canvas");
+    out.width = out.height = size;
+    const octx = out.getContext("2d");
+    octx.drawImage(srcCanvas, 0, 0, size, size);
+    octx.globalCompositeOperation = "screen";
+    octx.globalAlpha = 0.44; octx.drawImage(glowWide, 0, 0);
+    octx.globalAlpha = 0.34; octx.drawImage(glowTight, 0, 0);
+    octx.globalAlpha = 1;
+    octx.globalCompositeOperation = "source-over";
+    return out;
+  } catch (e) {
+    return srcCanvas;
+  }
+}
+
+/* renderRecipePng(stage, recipe, yawDeg, size, canvasOut, skin):
+   — рендер с суперсэмплингом (stage.supersample, по умолчанию 2×) и bloom (stage.bloom);
+   — старые 5 аргументов работают как раньше; 6-й (skin) — необязательный скин для тестового рендера;
+   — возвращает dataURL PNG size×size. */
+export function renderRecipePng(stage, recipe, yawDeg = -24, size, canvasOut, skin) {
+  const sizeOut = size || stage.size || 448;
+  const prevStageSize = stage.size;
+  const ss = stage.supersample == null ? 2 : Math.max(1, Math.min(3, +stage.supersample || 1));
+  const rw = Math.round(sizeOut * ss);
   const raw = buildRawGroup(recipe);
   if (skin) applySkin(raw, skin);
   const outer = fitGroup(raw);
@@ -1581,12 +1903,28 @@ export function renderRecipePng(stage, recipe, yawDeg = -24, size, canvasOut, sk
   yaw.rotation.y = (recipe && recipe.yaw != null ? recipe.yaw : yawDeg) * DEG;
   stage.scene.add(yaw);
   const saved = placeShadowFor(stage, yaw);
-  stage.renderer.render(stage.scene, stage.camera);
-  const url = canvas.toDataURL("image/png");
-  stage.scene.remove(yaw);
-  restoreShadow(stage, saved);
-  disposeGroup(yaw);
-  return url;
+  try {
+    stage.renderer.setSize(rw, rw, false);
+    stage.renderer.render(stage.scene, stage.camera);
+    const down = downscaleCanvas(stage.renderer.domElement, sizeOut);
+    const finalCanvas = (stage.bloom === false) ? down : applyBloom(down, sizeOut);
+    let url;
+    if (canvasOut && canvasOut !== stage.canvas && canvasOut.getContext) {
+      try {
+        canvasOut.width = sizeOut; canvasOut.height = sizeOut;
+        canvasOut.getContext("2d").drawImage(finalCanvas, 0, 0);
+        url = canvasOut.toDataURL("image/png");
+      } catch { url = finalCanvas.toDataURL("image/png"); }
+    } else {
+      url = finalCanvas.toDataURL("image/png");
+    }
+    return url;
+  } finally {
+    stage.scene.remove(yaw);
+    restoreShadow(stage, saved);
+    disposeGroup(yaw);
+    try { stage.renderer.setSize(prevStageSize || sizeOut, prevStageSize || sizeOut, false); } catch {}
+  }
 }
 
 export { THREE, DEG, makeMaterial };

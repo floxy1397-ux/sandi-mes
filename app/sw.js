@@ -1,6 +1,6 @@
 // Sandi: сохраняет оболочку приложения на телефоне, чтобы оно открывалось даже без интернета.
 // Всегда сначала берём свежую версию из сети, а сохранённую — только если сети нет.
-const CACHE = "sandi-shell-v29";
+const CACHE = "sandi-shell-v30";
 // gifts-data.js и gifts.js — в оболочке; three.js и gifts-viewer.js грузятся только при открытии 3D-просмотра.
 const SHELL = ["./", "index.html", "app.css", "app.js", "gifts-data.js", "gifts.js", "extra.js", "signalr.min.js", "logo.png", "manifest.webmanifest", "apple-touch-icon.png"];
 

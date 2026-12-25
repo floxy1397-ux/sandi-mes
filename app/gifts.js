@@ -5,7 +5,7 @@
   "use strict";
 
   var SG = g.SANDI_GIFTS || {};
-  var VERSION = "2.5.0";
+  var VERSION = "2.5.1";
 
   /* ---------------- таблицы ---------------- */
   var RARITY_ORDER = ["Обычный", "Редкий", "Эпический", "Легендарный", "Heirloom", "Мифический"];
@@ -416,7 +416,7 @@
   var viewerLoaded = null; // сам модуль
   function loadViewer() {
     if (viewerMod) return viewerMod;
-    viewerMod = import("./gifts-viewer.js?v=33").then(function (m) {
+    viewerMod = import("./gifts-viewer.js?v=34").then(function (m) {
       viewerLoaded = m;
       return m;
     }).catch(function (e) {

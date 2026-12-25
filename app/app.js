@@ -904,6 +904,16 @@ function connectHub() {
   hub.on("groupMessage", (m) => onIncoming("#g" + m.groupId, m, "group"));
   hub.on("channelPost", (p) => onIncoming("#c" + p.channelId, p, "channel"));
   hub.on("channelPostUpdated", (p) => { if (current?.key === "#c" + p.channelId) replaceMsg(normalize(current, p)); });
+// 2.5: подарок сменил фон/стиль — обновляем сообщение в открытом чате (и превью в списке чатов).
+hub.on("messageUpdated", (m) => {
+  if (!m || !m.id) return;
+  try {
+    const mineName = String(me.username || "").toLowerCase();
+    const other = String(m.from || "").toLowerCase() === mineName ? String(m.to || "") : String(m.from || "");
+    if (current && current.type === "user" && String(current.username || "").toLowerCase() === other.toLowerCase()) replaceMsg(normalize(current, m));
+  } catch {}
+  reloadChatsSoon();
+});
   hub.on("channelPostDeleted", (cid, pid) => { if (current?.key === "#c" + cid) { msgs = msgs.filter(m => m.id !== pid); renderMsgs(); } reloadChatsSoon(); });
   // Сообщение удалили: у себя (только мои устройства) или у всех (оба собеседника)
   hub.on("messageDeleted", (id) => { if (current?.type === "user" && msgs.some(m => m.id === id)) { msgs = msgs.filter(m => m.id !== id); renderMsgs(); reloadChatsSoon(); } });
@@ -953,8 +963,8 @@ function onIncoming(key, raw, type) {
 window.sandiOpenChat = (key) => { if (me) openChat(key); };
 
 // ---------------- окна снизу и меню ----------------
-function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetWrap").classList.remove("hidden", "page-mode", "gifts-mode"); }
-function closeSheet() { if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.remove("page-mode", "gifts-mode"); $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
+function openSheet(html) { try { if (typeof giftDressState !== "undefined" && giftDressState) closeGiftDress(); } catch {} $("#sheet").innerHTML = html; $("#sheetWrap").classList.remove("hidden", "page-mode", "gifts-mode"); }
+function closeSheet() { try { if (typeof giftDressState !== "undefined" && giftDressState) closeGiftDress(); } catch {} if ($("#sheetWrap").classList.contains("hidden")) return false; $("#sheetWrap").classList.remove("page-mode", "gifts-mode"); $("#sheetWrap").classList.add("hidden"); $("#sheet").innerHTML = ""; return true; }
 $("#sheetWrap").onclick = (e) => { if (e.target.id === "sheetWrap") closeSheet(); };
 
 // ---------- свайпы: окна и меню закрываются движением пальца, плавно ----------
@@ -1878,7 +1888,7 @@ function giftsCatalogHtml() {
       return `<h4 class="ggroup" data-r="${esc(r)}"><i class="gdot" style="--c1:${ri.from || "#888"};--c2:${ri.to || "#aaa"}"></i><span>${esc(r)}</span><em>${groups.get(r).length}</em><span class="gline"></span></h4>
         <div class="ggrid ggrid--catalog">${groups.get(r).map(g => GiftsUI.catalogCardHtml(g)).join("")}</div>`;
     }).join("")}
-    <p class="gfoot-note">Тап по карточке — подарить · кнопка «3D» — рассмотреть модель. У каждого экземпляра свой номер и фон; тираж ограничен.</p>
+    <p class="gfoot-note">Тап по карточке — выбрать фон и стиль и подарить · кнопка «3D» — рассмотреть модель и ценности всех фонов. У каждого экземпляра свой номер, фон и стиль; тираж ограничен.</p>
   </div>`;
 }
 
@@ -1928,7 +1938,7 @@ function giftsMineHtml() {
       <div class="gsum-nums">
         <div><b>${col.count}</b><small>всего</small></div>
         <div><b>${col.unique}</b><small>уникальных</small></div>
-        <div><b>${GiftsUI.fmtNum(col.value)}</b><small>стоимость, scoins</small></div>
+        <div><b>${GiftsUI.fmtNum(col.value)}</b><small>ценность, scoins</small></div>
       </div>
       ${rarChips ? `<div class="gsum-rar">${rarChips}</div>` : ""}
     </div>
@@ -1941,7 +1951,7 @@ function giftsMineHtml() {
       <div class="gex-elig"><span class="gex-elig-k">Можно обменять:</span>${eligChips || `<em>пока нечего — нужно 3 подарка одной редкости</em>`}</div>
     </div>
     ${grid}
-    <p class="gfoot-note">«У ника» — до трёх подарков рядом с ником (в списке чатов, шапке и профиле). Продажа сразу зачисляет scoins на баланс.</p>
+    <p class="gfoot-note">«Стиль» — смена фона и стиля с доплатой разницы ценности (+10 scoins). «У ника» — до трёх подарков рядом с ником (в списке чатов, шапке и профиле). Продажа сразу зачисляет scoins на баланс (80% ценности).</p>
     ${st.exMode ? giftsExchangeBarHtml() : ""}
   </div>`;
 }
@@ -2143,7 +2153,7 @@ function giftsToggleSelect(id) {
   }
 }
 
-async function giftsSend(giftId) {
+async function giftsSend(giftId, opts) {
   const st = giftsState;
   if (st.busy) return;
   const cat = giftsCatalogGift(giftId);
@@ -2153,11 +2163,16 @@ async function giftsSend(giftId) {
   const toName = String(toEl ? toEl.value : st.to || "").trim().replace(/^@/, "");
   st.to = toName;
   if (!toName) { toast("Кому подарить?", "Введите юзернейм или нажмите «Себе»", { err: true }); if (toEl) { try { toEl.focus(); } catch {} } return; }
+  const bdSel = opts && opts.backdrop ? String(opts.backdrop) : null;
+  const skSel = opts && opts.skin ? String(opts.skin) : null;
   const cardEl = Array.from($("#sheet").querySelectorAll(".gitem--catalog")).find(x => x.dataset.gift === giftId) || null;
   st.busy = true;
   if (cardEl) cardEl.classList.add("sending");
   try {
-    const r = await post("/gifts/send", { to: toName, gift: giftId });
+    const body = { to: toName, gift: giftId };
+    if (bdSel) body.backdrop = bdSel;
+    if (skSel) body.skin = skSel;
+    const r = await post("/gifts/send", body);
     if (st.data) {
       if (r.infinite != null) st.data.infinite = !!r.infinite;
       if (r.coins != null) st.data.coins = r.coins;
@@ -2186,7 +2201,7 @@ async function giftsSend(giftId) {
     }
     reloadChatsSoon();
     const item = r.item ? GiftsUI.normalizeGift(r.item) : null;
-    toast(self ? "Подарок у вас!" : "Подарок отправлен", item ? `«${item.title}»${item.num > 0 ? " #" + item.num : ""} · ${item.backdropName}` : "Подарок уже в чате", { ms: 3200 });
+    toast(self ? "Подарок у вас!" : "Подарок отправлен", item ? `«${item.title}»${item.num > 0 ? " #" + item.num : ""} · ${item.backdropName} · ${item.skinName} · ${GiftsUI.fmtNum(item.value)} scoins` : "Подарок уже в чате", { ms: 3600 });
     if (self) {
       // счётчик «Мои подарки» обновляем сразу, не дожидаясь перезагрузки коллекции
       const cnt = $("#gMineCount");
@@ -2238,9 +2253,9 @@ function giftsConfirmSell(it) {
   openSheet(`<h3>Продать подарок?</h3>
     <div class="gconf">
       <div class="gconf-art" style="--gfrom:${esc(g.bfrom)};--gto:${esc(g.bto)}">${esc(g.emoji)}</div>
-      <div class="gconf-info"><b>${esc(g.title)}${g.num > 0 ? " #" + g.num : ""}</b><span>${esc(g.rarity)} · фон ${esc(g.backdropName)} (${esc(g.backdropRarityText)})</span></div>
+      <div class="gconf-info"><b>${esc(g.title)}${g.num > 0 ? " #" + g.num : ""}</b><span>${esc(g.rarity)} · фон ${esc(g.backdropName)} (${esc(g.backdropRarityText)}) · стиль ${esc(g.skinName)}</span></div>
     </div>
-    <p class="note">Стоимость с учётом фона: <b>${GiftsUI.fmtNum(g.value)}</b> scoins. Комиссия сервиса ${comm}% — вы получите <b>${GiftsUI.fmtNum(payout)}</b> scoins. Подарок исчезнет из коллекции; сообщение в чате останется.</p>
+    <p class="note">Ценность с учётом фона и стиля: <b>${GiftsUI.fmtNum(g.value)}</b> scoins. Комиссия сервиса ${comm}% — вы получите <b>${GiftsUI.fmtNum(payout)}</b> scoins. Подарок исчезнет из коллекции; сообщение в чате останется.</p>
     <div class="gconf-btns">
       <button type="button" class="gho" id="gSellNo">Отмена</button>
       <button type="button" class="primary" id="gSellOk">Продать за ${GiftsUI.fmtNum(payout)} scoins</button>
@@ -2297,12 +2312,244 @@ async function giftsDoExchange() {
     giftsRefreshBalance();
     if (giftsSheetOpen()) giftsSetTab("mine");
     const g = item ? GiftsUI.normalizeGift(item) : null;
-    toast("Обмен прошёл!", g ? `Вы получили «${g.title}»${g.num > 0 ? " #" + g.num : ""} · ${g.backdropName}` : "Новый подарок уже в коллекции", { ms: 3600 });
+    toast("Обмен прошёл!", g ? `Вы получили «${g.title}»${g.num > 0 ? " #" + g.num : ""} · ${g.backdropName} · ${g.skinName} · ${GiftsUI.fmtNum(g.value)} scoins` : "Новый подарок уже в коллекции", { ms: 3800 });
     if (item) openResultViewer(item);
   } catch (e) {
     st.busy = false;
     if (btn) { btn.disabled = false; btn.textContent = "Обменять 3 → 1"; }
     toast("Обмен не удался", e.message || "Попробуйте ещё раз", { err: true });
+  }
+}
+
+/* ======================= 2.5: ОФОРМЛЕНИЕ ПОДАРКА (ФОН + СТИЛЬ) ======================= */
+// Один шит для двух действий: send — выбрать фон/стиль и подарить (оплата = ценность);
+// restyle — сменить фон/стиль у своего подарка (доплата = разница ценности + 10 scoins).
+let giftDressState = null;
+function giftDressRefs() {
+  const S = window.SANDI_GIFTS || {};
+  return { bds: S.BACKDROPS || [], sks: S.SKINS || [] };
+}
+function giftDressValue(price, bd, sk) {
+  const S = window.SANDI_GIFTS || {};
+  if (S.giftValue) return S.giftValue(price, bd, sk);
+  const bds = S.BACKDROPS || [], sks = S.SKINS || [];
+  const b = bds.find(x => x.id === bd) || {}, s = sks.find(x => x.id === sk) || {};
+  return Math.round((+price || 0) * (1 + (+b.bonus || 0)) * (1 + (+s.bonus || 0)));
+}
+function giftDressDressed(g, bd, sk) {
+  const raw = Object.assign({}, g || {});
+  delete raw.backdropName; delete raw.backdropRarity; delete raw.skinName; delete raw.value;
+  delete raw.bfrom; delete raw.bto; delete raw.sfrom; delete raw.sto;
+  raw.backdrop = bd; raw.skin = sk;
+  return GiftsUI.normalizeGift(raw);
+}
+function openGiftCompose(giftId) {
+  const st = giftsState;
+  const cat = giftsCatalogGift(giftId);
+  if (!cat) return;
+  if (cat.left != null && cat.left <= 0) { toast("Тираж закончился", "Этот подарок больше нельзя отправить", { err: true }); return; }
+  const toEl = $("#gTo");
+  const toName = String(toEl ? toEl.value : st.to || "").trim().replace(/^@/, "");
+  st.to = toName;
+  if (!toName) { toast("Кому подарить?", "Введите юзернейм или нажмите «Себе»", { err: true }); if (toEl) { try { toEl.focus(); } catch {} } return; }
+  openGiftDress({ mode: "send", gift: cat, to: toName, bd: "classic", sk: "classic" });
+}
+function openGiftRestyle(item) {
+  if (!item) return;
+  const g = GiftsUI.normalizeGift(item);
+  openGiftDress({ mode: "restyle", item, gift: g, bd: g.backdrop, sk: g.skin });
+}
+function closeGiftDress() {
+  const st = giftDressState;
+  if (!st) return;
+  giftDressState = null;
+  try { document.removeEventListener("keydown", st.keyHandler); } catch {}
+  try { st.el && st.el.remove(); } catch {}
+}
+function openGiftDress(opts) {
+  if (giftDressState) closeGiftDress();
+  const st = Object.assign({ busy: false }, opts);
+  const node = document.createElement("div");
+  node.className = "gdress";
+  node.id = "gdress";
+  node.setAttribute("role", "dialog");
+  node.setAttribute("aria-modal", "true");
+  node.setAttribute("aria-label", st.mode === "send" ? "Оформление подарка" : "Стиль и фон подарка");
+  document.body.appendChild(node);
+  st.el = node;
+  st.keyHandler = (e) => {
+    if (e.key !== "Escape" || giftDressState !== st) return;
+    if (window.GiftsUI && GiftsUI.isViewerOpen && GiftsUI.isViewerOpen()) return; // сначала закроется 3D-просмотр
+    e.preventDefault();
+    closeGiftDress();
+  };
+  document.addEventListener("keydown", st.keyHandler);
+  node.addEventListener("click", giftDressClick);
+  giftDressState = st;
+  renderGiftDress(false);
+}
+function renderGiftDress(keepScroll) {
+  const st = giftDressState;
+  if (!st || !st.el) return;
+  const card = st.el.querySelector(".gd-card");
+  const sc = keepScroll && card ? card.scrollTop : 0;
+  st.el.innerHTML = giftDressHtml(st);
+  const c2 = st.el.querySelector(".gd-card");
+  if (c2) c2.scrollTop = sc;
+}
+function giftDressHtml(st) {
+  const S = giftDressRefs();
+  const norm = st.mode === "restyle" ? st.gift : GiftsUI.normalizeGift(st.gift);
+  const price = +norm.price || 0;
+  const bd = S.bds.find(b => b.id === st.bd) || { id: "classic", name: "Классика", bonus: 0 };
+  const sk = S.sks.find(s => s.id === st.sk) || { id: "classic", name: "Классика", bonus: 0 };
+  const bdBonus = +bd.bonus || 0, skBonus = +sk.bonus || 0;
+  const afterBd = Math.round(price * (1 + bdBonus));
+  const value = Math.round(price * (1 + bdBonus) * (1 + skBonus));
+  const addBd = afterBd - price;
+  const addSk = value - afterBd;
+  const oldValue = st.mode === "restyle" ? (+st.item.value || 0) : 0;
+  const changed = st.mode !== "restyle" || st.bd !== norm.backdrop || st.sk !== norm.skin;
+  const cost = st.mode === "restyle" ? (changed ? Math.max(0, value - oldValue) + 10 : 0) : value;
+  const d = giftsState.data || {};
+  const infinite = !!d.infinite;
+  const coins = +d.coins || 0;
+  const canPay = infinite || coins >= cost;
+  const pct = (b) => { const n = Math.round((+b || 0) * 100); return n <= 0 ? "0%" : "+" + n + "%"; };
+  const bdOpts = S.bds.map(b => {
+    const v = giftDressValue(price, b.id, st.sk);
+    const on = b.id === st.bd;
+    return `<button type="button" class="gd-opt${on ? " on" : ""}" data-gd-bd="${esc(b.id)}" aria-pressed="${on}"><i class="gd-sw" style="--c1:${esc(b.from)};--c2:${esc(b.to)}"></i><span class="gd-opt-t"><b>${esc(b.name)}</b><em>${esc(b.rarity)} · ${pct(b.bonus)}</em></span><span class="gd-opt-v">${GiftsUI.fmtNum(v)}</span></button>`;
+  }).join("");
+  const skOpts = S.sks.map(s => {
+    const v = giftDressValue(price, st.bd, s.id);
+    const on = s.id === st.sk;
+    return `<button type="button" class="gd-opt gd-opt--sk${on ? " on" : ""}" data-gd-sk="${esc(s.id)}" aria-pressed="${on}"><i class="gd-sw gd-sw--sk" style="--c1:${esc(s.from)};--c2:${esc(s.to)}"></i><span class="gd-opt-t"><b>${esc(s.name)}</b><em>${esc(s.rarity)} · ${pct(s.bonus)}</em></span><span class="gd-opt-v">${GiftsUI.fmtNum(v)}</span></button>`;
+  }).join("");
+  const costLabel = st.mode === "send" ? "Подарить за " + GiftsUI.fmtNum(cost) + " scoins" : (changed ? "Применить" + (cost ? " за " + GiftsUI.fmtNum(cost) + " scoins" : " бесплатно") : "Без изменений");
+  const goDisabled = st.busy || (st.mode === "restyle" && !changed) || (!canPay && !infinite);
+  return `
+  <div class="gd-scrim" data-gd-close></div>
+  <div class="gd-card" role="document">
+    <button type="button" class="gd-x" data-gd-close aria-label="Закрыть">✕</button>
+    <div class="gd-head">
+      <div class="gd-art"><img src="gifts/${esc(norm.model || norm.giftId)}.png" alt="" draggable="false" onerror="this.style.display='none'"><span>${esc(norm.emoji || "🎁")}</span></div>
+      <div class="gd-title">
+        <h3>${st.mode === "send" ? "Оформить подарок" : "Стиль и фон"}</h3>
+        <b>${esc(norm.title)} <em>${esc(norm.rarity)}</em></b>
+        <small>${st.mode === "send" ? "→ @" + esc(st.to) : "ваш подарок" + (norm.num > 0 ? " #" + norm.num : "")} · база ${GiftsUI.fmtNum(price)} scoins</small>
+      </div>
+    </div>
+    <div class="gd-sec">
+      <div class="gd-sec-head"><b>Фон</b><em>ценность каждого фона на этом подарке</em></div>
+      <div class="gd-grid gd-grid--bd">${bdOpts}</div>
+    </div>
+    <div class="gd-sec">
+      <div class="gd-sec-head"><b>Стиль</b><em>скин меняет 3D-вид и ценность</em></div>
+      <div class="gd-grid gd-grid--sk">${skOpts}</div>
+    </div>
+    <div class="gd-sum">
+      <div class="gd-sum-row"><span>Цена</span><b>${GiftsUI.fmtNum(price)} scoins</b></div>
+      <div class="gd-sum-row"><span>Фон «${esc(bd.name)}»</span><b>+${GiftsUI.fmtNum(addBd)} <em>${pct(bdBonus)}</em></b></div>
+      <div class="gd-sum-row"><span>Стиль «${esc(sk.name)}»</span><b>+${GiftsUI.fmtNum(addSk)} <em>${pct(skBonus)}</em></b></div>
+      <div class="gd-sum-row gd-total"><span>${st.mode === "restyle" ? "Новая ценность" : "Ценность подарка"}</span><b>${GiftsUI.fmtNum(value)} scoins</b></div>
+      ${st.mode === "restyle"
+        ? `<div class="gd-sum-row"><span>Сейчас</span><b>${GiftsUI.fmtNum(oldValue)} scoins</b></div>
+           <div class="gd-sum-row gd-cost"><span>Доплата</span><b>${changed ? GiftsUI.fmtNum(cost) + " scoins" : "—"}</b></div>`
+        : `<div class="gd-sum-row gd-cost"><span>Спишется</span><b>${GiftsUI.fmtNum(cost)} scoins</b></div>`}
+      ${!infinite ? `<div class="gd-bal">Баланс: <b>${GiftsUI.fmtNum(coins)}</b> scoins${!canPay ? ` · не хватает ${GiftsUI.fmtNum(cost - coins)}` : ""}</div>` : `<div class="gd-bal">Безлимит владельца — списания нет</div>`}
+    </div>
+    <div class="gd-actions">
+      <button type="button" class="gho" data-gd-close>Отмена</button>
+      <button type="button" class="gho gd-preview" data-gd-preview>3D-превью</button>
+      <button type="button" class="primary gd-go" data-gd-go ${goDisabled ? "disabled" : ""}>${st.busy ? "Применяем…" : costLabel}</button>
+    </div>
+    <p class="gd-note">Ценность = цена × (1 + бонус фона) × (1 + бонус стиля). ${st.mode === "restyle" ? "Доплата = разница ценности + 10 scoins; сообщение-подарок в чате обновится." : "Фон и стиль выбираются для каждого подарка; отправитель платит ценность."}</p>
+  </div>`;
+}
+function giftDressClick(e) {
+  const st = giftDressState;
+  if (!st) return;
+  if (e.target.closest("[data-gd-close]")) { closeGiftDress(); return; }
+  const b = e.target.closest("[data-gd-bd]");
+  if (b) { const id = b.dataset.gdBd; if (id && id !== st.bd) { st.bd = id; renderGiftDress(true); } return; }
+  const s = e.target.closest("[data-gd-sk]");
+  if (s) { const id = s.dataset.gdSk; if (id && id !== st.sk) { st.sk = id; renderGiftDress(true); } return; }
+  if (e.target.closest("[data-gd-preview]")) { giftDressPreview(); return; }
+  if (e.target.closest("[data-gd-go]")) { giftDressApply(); return; }
+}
+function giftDressPreview() {
+  const st = giftDressState;
+  if (!st) return;
+  try {
+    const base = st.mode === "restyle" ? st.item : st.gift;
+    const pg = giftDressDressed(base, st.bd, st.sk);
+    GiftsUI.openViewer(pg, { context: "preview", actions: [{ id: "close", label: "Закрыть", kind: "ghost", close: true }] }).catch(giftsViewerFail);
+  } catch (e) { toast("Не удалось открыть 3D-просмотр", (e && e.message) || "Попробуйте ещё раз", { err: true }); }
+}
+async function giftDressApply() {
+  const st = giftDressState;
+  if (!st || st.busy) return;
+  const norm = st.mode === "restyle" ? st.gift : GiftsUI.normalizeGift(st.gift);
+  if (st.mode === "restyle" && st.bd === norm.backdrop && st.sk === norm.skin) return;
+  const S = giftDressRefs();
+  const bd = S.bds.find(b => b.id === st.bd) || { bonus: 0 };
+  const sk = S.sks.find(s => s.id === st.sk) || { bonus: 0 };
+  const price = +norm.price || 0;
+  const value = Math.round(price * (1 + (+bd.bonus || 0)) * (1 + (+sk.bonus || 0)));
+  const oldValue = st.mode === "restyle" ? (+st.item.value || 0) : 0;
+  const cost = st.mode === "restyle" ? Math.max(0, value - oldValue) + 10 : value;
+  const d = giftsState.data || {};
+  if (!d.infinite && (+d.coins || 0) < cost) { toast("Не хватает scoins", `Нужно ${GiftsUI.fmtNum(cost)}, на балансе ${GiftsUI.fmtNum(d.coins || 0)}`, { err: true }); return; }
+  st.busy = true;
+  renderGiftDress(true);
+  try {
+    if (st.mode === "send") {
+      const giftId = st.gift.id || st.gift.gift;
+      const r = await post("/gifts/send", { to: st.to, gift: giftId, backdrop: st.bd, skin: st.sk });
+      if (d) {
+        if (r.infinite != null) d.infinite = !!r.infinite;
+        if (r.coins != null) d.coins = r.coins;
+        const cat = giftsCatalogGift(giftId);
+        if (cat) { if (cat.issued != null) cat.issued = +cat.issued + 1; if (cat.left != null) cat.left = Math.max(0, +cat.left - 1); }
+      }
+      const self = String(st.to || "").toLowerCase() === String(me.username || "").toLowerCase();
+      if (r.message && current && current.type === "user" && String(current.username || "").toLowerCase() === String(st.to || "").toLowerCase()) appendMsg(normalize(current, r.message));
+      reloadChatsSoon();
+      const item = r.item ? GiftsUI.normalizeGift(r.item) : null;
+      toast(self ? "Подарок у вас!" : "Подарок отправлен", item ? `«${item.title}»${item.num > 0 ? " #" + item.num : ""} · ${item.backdropName} · ${item.skinName} · ${GiftsUI.fmtNum(item.value)} scoins` : "Подарок уже в чате", { ms: 3600 });
+      closeGiftDress();
+      giftsRefreshBalance();
+      if (giftsSheetOpen()) giftsRerenderPane({ keepScroll: true });
+      if (self) {
+        const cnt = $("#gMineCount");
+        if (cnt) { cnt.textContent = String((+cnt.textContent || 0) + 1); cnt.classList.remove("hidden"); }
+        giftsState.mine = null;
+        giftsFetchMine().then(m => { if (m && giftsSheetOpen() && giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true }); });
+      }
+    } else {
+      const r = await post("/gifts/restyle", { itemId: +st.item.id, backdrop: st.bd, skin: st.sk });
+      if (d && r.coins != null) d.coins = r.coins;
+      const upd = r.item || null;
+      if (upd && giftsState.mine && Array.isArray(giftsState.mine.items)) {
+        const i = giftsState.mine.items.findIndex(x => +x.id === +upd.id);
+        if (i >= 0) giftsState.mine.items[i] = upd;
+      }
+      closeGiftDress();
+      giftsRefreshBalance();
+      await giftsFetchMine();
+      if (giftsSheetOpen() && giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true });
+      toast("Оформление обновлено", `«${norm.title}» · ${bd.name || st.bd} · ${sk.name || st.sk} · ценность ${GiftsUI.fmtNum(r.value != null ? r.value : value)} scoins${r.cost ? " · доплата " + GiftsUI.fmtNum(r.cost) : ""}`, { ms: 3600 });
+      reloadChatsSoon();
+      if (upd) openMineViewer(upd);
+    }
+  } catch (e) {
+    st.busy = false;
+    renderGiftDress(true);
+    if (e.status === 402) toast("Не хватает scoins", e.message || "Пополните баланс", { err: true });
+    else if (e.status === 409) toast("Тираж закончился", e.message || "Этот подарок больше нельзя отправить", { err: true });
+    else if (e.status === 404) toast("Не найдено", e.message || "Обновите коллекцию", { err: true });
+    else toast(st.mode === "send" ? "Не удалось отправить" : "Не удалось обновить", e.message || "Попробуйте ещё раз", { err: true });
   }
 }
 
@@ -2325,6 +2572,8 @@ function giftsPaneClick(e) {
   if (g3d) { e.stopPropagation(); const g = giftsCatalogGift(g3d.dataset.view3d); if (g) openCatalogViewer(g); return; }
   const g3dMine = t.closest("[data-g3d]");
   if (g3dMine) { e.stopPropagation(); const it = giftsFindItem(+g3dMine.dataset.g3d); if (it) openMineViewer(it); return; }
+  const styleBtn = t.closest("[data-restyle]");
+  if (styleBtn) { e.stopPropagation(); const it = giftsFindItem(+styleBtn.dataset.restyle); if (it) openGiftRestyle(it); return; }
   const pinBtn = t.closest("[data-pin-gift]");
   if (pinBtn) { e.stopPropagation(); giftsTogglePin(pinBtn.dataset.pinGift); return; }
   const sellBtn = t.closest("[data-sell]");
@@ -2346,7 +2595,7 @@ function giftsPaneClick(e) {
   const catItem = t.closest(".gitem--catalog");
   if (catItem) {
     if (catItem.classList.contains("soldout")) { toast("Тираж закончился", "Этот подарок больше нельзя отправить", { err: true }); return; }
-    giftsSend(catItem.dataset.gift);
+    openGiftCompose(catItem.dataset.gift);
   }
 }
 
@@ -2385,10 +2634,10 @@ function openCatalogViewer(g) {
   GiftsUI.openViewer(gift, {
     context: "catalog",
     actions: [
-      { id: "gift", label: "🎁 Подарить за " + GiftsUI.fmtNum(g.price) + " scoins", kind: "primary", close: true },
+      { id: "gift", label: "🎁 Оформить подарок", kind: "primary", close: true },
       { id: "close", label: "Закрыть", kind: "ghost", close: true }
     ],
-    onAction: (id) => { if (id === "gift") giftsSend(giftId); }
+    onAction: (id) => { if (id === "gift") openGiftCompose(giftId); }
   }).catch(giftsViewerFail);
 }
 
@@ -2403,12 +2652,14 @@ function openMineViewer(it) {
   GiftsUI.openViewer(giftViewerData(it), {
     context: "mine",
     actions: [
-      { id: "pin", label: pinned ? "✓ Снять с ника" : "⭐ У ника", kind: "primary", close: true },
+      { id: "restyle", label: "🎨 Стиль и фон", kind: "primary", close: true },
+      { id: "pin", label: pinned ? "✓ Снять с ника" : "⭐ У ника", kind: "ghost", close: true },
       { id: "sell", label: "Продать за " + GiftsUI.fmtNum(payout) + " scoins", kind: "danger", close: true },
       { id: "close", label: "Закрыть", kind: "ghost", close: true }
     ],
     onAction: (id) => {
-      if (id === "pin") giftsTogglePin(it.gift);
+      if (id === "restyle") openGiftRestyle(it);
+      else if (id === "pin") giftsTogglePin(it.gift);
       else if (id === "sell") giftsConfirmSell(it);
     }
   }).catch(giftsViewerFail);

@@ -5,7 +5,7 @@
   "use strict";
 
   var SG = g.SANDI_GIFTS || {};
-  var VERSION = "2.4.0";
+  var VERSION = "2.5.0";
 
   /* ---------------- таблицы ---------------- */
   var RARITY_ORDER = ["Обычный", "Редкий", "Эпический", "Легендарный", "Heirloom", "Мифический"];
@@ -18,6 +18,14 @@
     "Эпический": { name: "Эпический", from: "#EC4899", to: "#7C3AED", bonus: 0.25 },
     "Легендарный": { name: "Легендарный", from: "#EF4444", to: "#F59E0B", bonus: 0.60 },
     "Мифический": { name: "Мифический", from: "#FFD400", to: "#4A00E0", bonus: 1.50 }
+  };
+  var FALLBACK_SKIN = { id: "classic", name: "Классика", rarity: "Обычный", from: "#94A3B8", to: "#E2E8F0", pattern: "glow", bonus: 0, glow: "rgba(148,163,184,.5)" };
+  var FALLBACK_SKIN_RARITY = {
+    "Обычный": { name: "Обычный", from: "#94A3B8", to: "#E2E8F0", bonus: 0 },
+    "Редкий": { name: "Редкий", from: "#38BDF8", to: "#2563EB", bonus: 0.10 },
+    "Эпический": { name: "Эпический", from: "#EC4899", to: "#7C3AED", bonus: 0.25 },
+    "Легендарный": { name: "Легендарный", from: "#EF4444", to: "#F59E0B", bonus: 0.50 },
+    "Мифический": { name: "Мифический", from: "#FFD400", to: "#4A00E0", bonus: 1.00 }
   };
   // «Витрина»: у подарка в каталоге ещё нет фона — показываем карточку в цветах редкости.
   var SHOWCASE = {
@@ -76,7 +84,39 @@
     var sh = SHOWCASE[r.name] || SHOWCASE["Обычный"];
     return { id: "showcase", name: "Витрина", rarity: r.name, from: sh.from, to: sh.to, pattern: sh.pattern, bonus: 0 };
   }
-  // Продажа: стоимость с учётом фона минус комиссия (по умолчанию 20%).
+  // Стили (скины) 2.5.
+  function skins() {
+    var list = SG.SKINS;
+    return Array.isArray(list) && list.length ? list : [FALLBACK_SKIN];
+  }
+  function skin(id) {
+    if (id && typeof id === "object") {
+      return {
+        id: id.id || "classic", name: id.name || "Классика", rarity: id.rarity || "Обычный",
+        from: id.from || FALLBACK_SKIN.from, to: id.to || FALLBACK_SKIN.to,
+        pattern: id.pattern || "glow", bonus: +id.bonus || 0, glow: id.glow || FALLBACK_SKIN.glow
+      };
+    }
+    if (typeof SG.skinById === "function") {
+      var s = SG.skinById(id || "classic");
+      if (s) return s;
+    }
+    if (id && id !== "classic") {
+      var list = skins();
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    }
+    return FALLBACK_SKIN;
+  }
+  function skinRarity(name) {
+    var list = SG.SKIN_RARITIES;
+    if (Array.isArray(list)) for (var i = 0; i < list.length; i++) if (list[i].name === name) return list[i];
+    return FALLBACK_SKIN_RARITY[name] || FALLBACK_SKIN_RARITY["Обычный"];
+  }
+  function valueOf(price, backdropId, skinId) {
+    var bd = backdrop(backdropId), sk = skin(skinId);
+    return Math.round((+price || 0) * (1 + (bd.bonus || 0)) * (1 + (sk.bonus || 0)));
+  }
+  // Продажа: стоимость с учётом фона и стиля минус комиссия (по умолчанию 20%).
   function sellPrice(value, commission) {
     var c = commission == null ? 20 : +commission;
     return Math.round((+value || 0) * (100 - c) / 100);
@@ -125,11 +165,15 @@
       var bd = backdrop(p[5] || "classic");
       var rarName = String(p[7] || "").trim() || rarityOf(price).name;
       var bdName = String(p[8] || "").trim() || bd.name;
+      // 2.5: 10-я и 11-я части — стиль; старые 9-частные сообщения → «Классика».
+      var sk = p.length >= 10 ? skin(p[9] || "classic") : FALLBACK_SKIN;
+      var skName = p.length >= 11 && p[10] ? String(p[10]).trim() : sk.name;
       return {
         legacy: false, emoji: emoji, title: title, price: price,
         giftId: giftId, model: model || giftId, num: num,
         backdropId: bd.id, backdropName: bdName,
-        rarity: rarName, value: Math.round(price * (1 + (bd.bonus || 0)))
+        skinId: sk.id, skinName: skName,
+        rarity: rarName, value: valueOf(price, bd.id, sk.id)
       };
     }
     // legacy: по возможности определяем подарок по названию (для мини-модели/фона), но карточка — старая.
@@ -138,6 +182,7 @@
       legacy: true, emoji: emoji, title: title, price: price,
       giftId: known ? String(known.id) : "", model: known ? String(known.id) : "",
       num: 0, backdropId: "classic", backdropName: "Классика",
+      skinId: "classic", skinName: "Классика",
       rarity: known && known.rarity ? known.rarity : rarityOf(price).name,
       value: price
     };
@@ -166,9 +211,24 @@
       };
     }
     var br = backdropRarity(bd.rarity);
+    // Стиль (2.5). Старые экземпляры/сообщения без стиля → «Классика» (бонус 0).
+    var skRaw = src.skin != null ? src.skin : (src.skinId != null ? src.skinId : "classic");
+    var skBase = skin(skRaw);
+    var sk = {
+      id: skBase.id || "classic",
+      name: src.skinName || skBase.name || "Классика",
+      rarity: skBase.rarity || "Обычный",
+      from: skBase.from || FALLBACK_SKIN.from,
+      to: skBase.to || FALLBACK_SKIN.to,
+      pattern: skBase.pattern || "glow",
+      bonus: +skBase.bonus || 0,
+      glow: skBase.glow || FALLBACK_SKIN.glow,
+      style: skBase.style || {}
+    };
+    var sr = skinRarity(sk.rarity);
     var giftId = String(src.giftId || src.gift || src.model || src.id || "").trim();
     var itemId = src.itemId != null ? src.itemId : (src.gift != null && src.id != null ? src.id : null);
-    var value = src.value != null ? +src.value : Math.round(price * (1 + (bd.bonus || 0)));
+    var value = src.value != null ? +src.value : valueOf(price, bd.id, sk.id);
     var supply = src.supply != null ? +src.supply : null;
     var issued = src.issued != null ? +src.issued : null;
     var left = src.left != null ? +src.left : (supply != null && issued != null ? Math.max(0, supply - issued) : null);
@@ -181,6 +241,9 @@
       backdrop: bd.id, backdropName: bd.name, backdropRarityText: bd.rarity,
       bfrom: bd.from, bto: bd.to, pattern: bd.pattern,
       backdropRarityFrom: br.from, backdropRarityTo: br.to,
+      skin: sk.id, skinName: sk.name, skinRarityText: sk.rarity,
+      sfrom: sk.from, sto: sk.to, sglow: sk.glow, skinBonus: sk.bonus, skinDef: sk,
+      skinRarityFrom: sr.from, skinRarityTo: sr.to,
       value: value, model: String(src.model || giftId || ""),
       supply: supply, issued: issued, left: left,
       sellPrice: src.sellPrice != null ? +src.sellPrice : null,
@@ -215,24 +278,33 @@
     }
     var rarChip = '<span class="gchip gchip-rar" style="--rfrom:' + attr(r.from) + ';--rto:' + attr(r.to) + '"><i></i>' + esc(g.rarity) + '</span>';
     var bdChip = showBackdrop
-      ? '<span class="gchip gchip-bd" style="--bfrom:' + attr(bd.from) + ';--bto:' + attr(bd.to) + '" title="Фон: ' + attr(bd.name) + ' · ' + attr(bd.rarity) + '"><i></i>' + esc(bd.name) + '</span>'
+      ? '<span class="gchip gchip-bd" style="--bfrom:' + attr(bd.from) + ';--bto:' + attr(bd.to) + '" title="Фон: ' + attr(bd.name) + ' · ' + attr(bd.rarity) + ' · +' + Math.round((backdrop(bd.id).bonus || 0) * 100) + '% к ценности"><i></i>' + esc(bd.name) + '</span>'
+      : "";
+    var hasSkin = g.skin && g.skin !== "classic" && mode !== "catalog";
+    var skinChip = hasSkin
+      ? '<span class="gchip gchip-skin" style="--sfrom:' + attr(g.sfrom) + ';--sto:' + attr(g.sto) + '" title="Стиль: ' + attr(g.skinName) + ' · ' + attr(g.skinRarityText) + ' · +' + Math.round((g.skinBonus || 0) * 100) + '% к ценности"><i></i>' + esc(g.skinName) + '</span>'
       : "";
     var foot = "";
     if (mode === "catalog") {
-      foot = '<span class="gcard-foot"><span class="gprice">' + fmtNum(g.price) + ' scoins</span>' +
+      foot = '<span class="gcard-foot"><span class="gprice" title="Базовая цена; фон и стиль увеличивают ценность">от ' + fmtNum(g.price) + ' scoins</span>' +
         (opts.stockText !== false ? '<span class="gstock' + (g.left != null && g.left <= 0 ? " out" : (g.left != null && g.left <= 10 ? " low" : "")) + '">' + esc(opts.stockText != null ? opts.stockText : stockText(g)) + '</span>' : "") + '</span>';
     } else if (mode === "mine") {
-      foot = '<span class="gcard-foot"><span class="gprice" title="Стоимость с учётом фона">' + fmtNum(g.value) + ' scoins</span>' +
-        '<span class="gstock">фон ' + esc(g.backdropRarityText) + '</span></span>';
+      foot = '<span class="gcard-foot"><span class="gprice" title="Ценность с учётом фона и стиля">' + fmtNum(g.value) + ' scoins</span>' +
+        '<span class="gstock">фон ' + esc(g.backdropRarityText) + ' · ' + esc(g.skinName) + '</span></span>';
+    } else if (mode === "chat" && size === "chat") {
+      foot = '<span class="gcard-foot"><span class="gprice" title="Ценность с учётом фона и стиля">' + fmtNum(g.value) + ' scoins</span>' +
+        '<span class="gstock">' + (hasSkin ? "стиль " + esc(g.skinName) : "фон " + esc(g.backdropRarityText)) + '</span></span>';
     }
     var model = g.model || g.giftId;
     var knownBad = !!(model && failedModels[model]);
     var cls = ["gcard", "gcard--" + size, "pat-" + (bd.pattern || "glow"), "rar-" + rarityKey(g.rarity)];
+    if (hasSkin) cls.push("has-skin", "skin-" + String(g.skin).replace(/[^a-z0-9_-]/gi, ""));
     if (knownBad) cls.push("imgerr");
     if (opts.extraClass) cls.push(opts.extraClass);
-    var dataAttrs = ' data-gift="' + attr(g.giftId) + '" data-gift-model="' + attr(g.model || g.giftId) + '" data-num="' + g.num + '" data-backdrop="' + attr(g.backdrop) + '"';
+    var dataAttrs = ' data-gift="' + attr(g.giftId) + '" data-gift-model="' + attr(g.model || g.giftId) + '" data-num="' + g.num + '" data-backdrop="' + attr(g.backdrop) + '" data-skin="' + attr(g.skin) + '"';
     if (opts.msgId != null) dataAttrs += ' data-msg="' + attr(opts.msgId) + '"';
-    var style = "--gfrom:" + attr(bd.from) + ";--gto:" + attr(bd.to) + ";--rfrom:" + attr(r.from) + ";--rto:" + attr(r.to) + ";--rglow:" + attr(r.glow || DEFAULT_RARITY.glow);
+    var style = "--gfrom:" + attr(bd.from) + ";--gto:" + attr(bd.to) + ";--rfrom:" + attr(r.from) + ";--rto:" + attr(r.to) + ";--rglow:" + attr(r.glow || DEFAULT_RARITY.glow) +
+      ";--sfrom:" + attr(g.sfrom || FALLBACK_SKIN.from) + ";--sto:" + attr(g.sto || FALLBACK_SKIN.to) + ";--sglow:" + attr(g.sglow || FALLBACK_SKIN.glow);
     // в чате и коллекции грузим сразу (это видимые карточки), в длинной витрине — лениво
     var img = (model && !knownBad) ? '<img class="gcard-img" src="gifts/' + attr(model) + '.png" alt="" data-model="' + attr(model) + '" loading="' + (mode === "catalog" ? "lazy" : "eager") + '" decoding="async" draggable="false" onerror="GiftsUI.imgFail(this)">' : "";
     return '<button type="button" class="' + cls.join(" ") + '" style="' + style + '"' + dataAttrs + ' aria-label="' + attr(g.title + (g.num > 0 ? " #" + g.num : "")) + '">' +
@@ -245,7 +317,7 @@
       '</span>' +
       '<span class="gcard-info">' +
         '<span class="gcard-top"><span class="gcard-name">' + esc(g.title) + '</span>' + numChip + '</span>' +
-        '<span class="gcard-chips">' + rarChip + bdChip + '</span>' +
+        '<span class="gcard-chips">' + rarChip + bdChip + skinChip + '</span>' +
         foot +
       '</span>' +
     '</button>';
@@ -274,6 +346,7 @@
       cardHtml(src, { mode: "mine", size: "mine" }) +
       '<div class="gitem-actions">' +
         '<button type="button" class="gact" data-g3d="' + attr(g.itemId) + '">3D</button>' +
+        '<button type="button" class="gact gact-style" data-restyle="' + attr(g.itemId) + '" title="Сменить фон и стиль">🎨 Стиль</button>' +
         '<button type="button" class="gact' + (pinned ? " on" : "") + '" data-pin-gift="' + attr(g.giftId) + '" title="Показать подарок рядом с ником (до 3)">' + (pinned ? "✓ У ника" : "У ника") + '</button>' +
         '<button type="button" class="gact danger" data-sell="' + attr(g.itemId) + '">Продать</button>' +
       '</div>' +
@@ -295,7 +368,8 @@
     if (p.legacy) return legacyCardHtml(p);
     return cardHtml({
       giftId: p.giftId, model: p.model, emoji: p.emoji, title: p.title, price: p.price,
-      num: p.num, backdrop: p.backdropId, backdropName: p.backdropName, rarity: p.rarity, value: p.value
+      num: p.num, backdrop: p.backdropId, backdropName: p.backdropName, rarity: p.rarity,
+      skin: p.skinId, skinName: p.skinName, value: p.value
     }, { mode: "chat", size: "chat", msgId: meta.msgId != null ? meta.msgId : null, showNum: true });
   }
 
@@ -342,7 +416,7 @@
   var viewerLoaded = null; // сам модуль
   function loadViewer() {
     if (viewerMod) return viewerMod;
-    viewerMod = import("./gifts-viewer.js?v=32").then(function (m) {
+    viewerMod = import("./gifts-viewer.js?v=33").then(function (m) {
       viewerLoaded = m;
       return m;
     }).catch(function (e) {
@@ -380,6 +454,14 @@
     backdrop: backdrop,
     backdropRarity: backdropRarity,
     showcaseBackdrop: showcaseBackdrop,
+    skins: skins,
+    skin: skin,
+    skinById: skin,
+    skinRarity: skinRarity,
+    valueOf: valueOf,
+    backdropValues: (typeof SG.backdropValues === "function" ? SG.backdropValues : null),
+    skinValues: (typeof SG.skinValues === "function" ? SG.skinValues : null),
+    valueBreakdown: (typeof SG.giftValueBreakdown === "function" ? SG.giftValueBreakdown : null),
     sellPrice: sellPrice,
     fmtNum: fmtNum,
     esc: esc,

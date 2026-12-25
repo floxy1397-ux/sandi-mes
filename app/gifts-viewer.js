@@ -2,13 +2,15 @@
    вращение мышью/пальцем, фон-градиент с узором, информация и кнопки действий по контексту.
    ES-модуль; грузится только по требованию из gifts.js (three.js тоже приходит только здесь). */
 import * as THREE from "./three.module.min.js";
-import { createStage, buildRawGroup, fitGroup, disposeGroup } from "./gifts-kit.js";
+import * as Kit from "./gifts-kit.js";
 import { getRecipe } from "./gifts-models.js";
 
 const DEG = Math.PI / 180;
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtNum = (n) => String(+n || 0).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pct = (b) => { const n = Math.round((+b || 0) * 100); return n <= 0 ? "0%" : "+" + n + "%"; };
+const sg = () => (typeof window !== "undefined" && window.SANDI_GIFTS) || {};
 
 let overlay = null;
 let stage = null;
@@ -39,22 +41,72 @@ function factsHtml(g, ctx) {
   return `<div class="gview-facts">${out.join("")}</div>`;
 }
 
+function valueTablesHtml(g, ctx) {
+  const S = sg();
+  const bds = S.BACKDROPS || [];
+  const sks = S.SKINS || [];
+  if (!bds.length || !sks.length) return "";
+  const price = +g.price || 0;
+  const curBd = g.backdrop && g.backdrop !== "showcase" ? g.backdrop : "classic";
+  const curSk = g.skin || "classic";
+  const bdBonus = (id) => { const x = bds.find((b) => b.id === id); return x ? +x.bonus || 0 : 0; };
+  const skBonus = (id) => { const x = sks.find((s) => s.id === id); return x ? +x.bonus || 0 : 0; };
+  const cb = bdBonus(curBd), cs = skBonus(curSk);
+  const bdRows = bds.map((b) => {
+    const val = Math.round(price * (1 + (+b.bonus || 0)) * (1 + cs));
+    const on = b.id === curBd && g.backdrop !== "showcase";
+    return `<span class="gv-vopt${on ? " on" : ""}"><i class="gv-dot" style="--c1:${esc(b.from)};--c2:${esc(b.to)}"></i><b>${esc(b.name)}</b><em>${pct(b.bonus)}</em><span>${fmtNum(val)}</span></span>`;
+  }).join("");
+  const skRows = sks.map((s) => {
+    const val = Math.round(price * (1 + cb) * (1 + (+s.bonus || 0)));
+    const on = s.id === curSk;
+    return `<span class="gv-vopt${on ? " on" : ""}"><i class="gv-dot" style="--c1:${esc(s.from)};--c2:${esc(s.to)}"></i><b>${esc(s.name)}</b><em>${pct(s.bonus)}</em><span>${fmtNum(val)}</span></span>`;
+  }).join("");
+  const openAttr = ctx === "catalog" || ctx === "preview" ? " open" : "";
+  const curBdTxt = g.backdrop === "showcase" ? "витрина" : esc(g.backdropName || "—");
+  return `<details class="gview-values"${openAttr}>
+    <summary>Ценность фонов и стилей <small>цена × (1 + фон) × (1 + стиль)</small></summary>
+    <div class="gv-vnote">Ценность = <b>${fmtNum(price)}</b> × (1 + бонус фона) × (1 + бонус стиля). Сейчас: фон ${curBdTxt} (${pct(cb)})${g.backdrop === "showcase" ? "" : " и стиль «" + esc(g.skinName || "Классика") + "» (" + pct(cs) + ")"}${g.value != null && ctx !== "catalog" ? " → <b>" + fmtNum(g.value) + "</b> scoins" : ""}.</div>
+    <div class="gv-vhead"><b>Фоны</b><em>${bds.length} шт. · ценность с текущим стилем${cs ? " «" + esc(g.skinName) + "»" : ""}</em></div>
+    <div class="gv-vgrid">${bdRows}</div>
+    <div class="gv-vhead"><b>Стили</b><em>${sks.length} шт. · ценность с текущим фоном${cb ? " «" + esc(g.backdropName) + "»" : ""}</em></div>
+    <div class="gv-vgrid gv-vgrid--skins">${skRows}</div>
+  </details>`;
+}
+
+function valueFactsHtml(g, ctx) {
+  if (ctx === "catalog" || ctx === "preview") return "";
+  if (g.value == null) return "";
+  const S = sg();
+  const bd = (S.BACKDROPS || []).find((b) => b.id === g.backdrop);
+  const sk = (S.SKINS || []).find((s) => s.id === g.skin);
+  const base = +g.price || 0;
+  const bdBonus = bd ? +bd.bonus || 0 : 0;
+  const skBonus = sk ? +sk.bonus || 0 : 0;
+  const addBd = Math.round(base * bdBonus * (1 + skBonus));
+  const addSk = Math.round(base * (1 + bdBonus) * skBonus);
+  return `<div class="gview-value"><span>Ценность</span><b>${fmtNum(g.value)} scoins</b><em>цена ${fmtNum(base)}${addBd ? " + фон " + fmtNum(addBd) : ""}${addSk ? " + стиль " + fmtNum(addSk) : ""}</em></div>`;
+}
+
 function buildHtml(opts) {
   const g = opts.gift;
   const ctx = opts.context || "chat";
   const isCatalog = ctx === "catalog";
-  const showNum = !isCatalog || g.num > 0;
+  const showNum = (ctx !== "catalog" && ctx !== "preview") || g.num > 0;
   const numChip = showNum
     ? (g.num > 0 ? `<span class="gview-num">#${g.num}</span>` : `<span class="gview-num off">#—</span>`)
     : "";
   const priceValue = isCatalog ? g.price : g.value;
-  const priceLabel = isCatalog ? "Цена" : "Стоимость";
+  const priceLabel = isCatalog ? "Цена от" : "Ценность";
   const rar = `<span class="gv-chip gv-rar" style="--rfrom:${esc(g.rfrom)};--rto:${esc(g.rto)}"><i></i>${esc(g.rarity)}</span>`;
   const bd = `<span class="gv-chip gv-bd"><i class="gv-dot" style="--c1:${esc(g.bfrom)};--c2:${esc(g.bto)}"></i>${esc(g.backdropName)}</span>`;
-  const val = `<span class="gv-chip gv-val" title="${priceLabel}">${fmtNum(priceValue)} scoins</span>`;
+  const skChip = !isCatalog
+    ? `<span class="gv-chip gv-skin" style="--sfrom:${esc(g.sfrom)};--sto:${esc(g.sto)}"><i class="gv-dot" style="--c1:${esc(g.sfrom)};--c2:${esc(g.sto)}"></i>${esc(g.skinName || "Классика")}</span>`
+    : "";
+  const val = `<span class="gv-chip gv-val" title="${priceLabel}${isCatalog ? "" : " с учётом фона и стиля"}">${isCatalog ? "от " : ""}${fmtNum(priceValue)} scoins</span>`;
   return `
   <div class="gview-scrim" data-gview-close></div>
-  <div class="gview-card pat-${esc(g.pattern || "glow")}" style="--gfrom:${esc(g.bfrom)};--gto:${esc(g.bto)};--rfrom:${esc(g.rfrom)};--rto:${esc(g.rto)};--rglow:${esc(g.rglow)}" data-gift="${esc(g.giftId)}" role="document">
+  <div class="gview-card pat-${esc(g.pattern || "glow")}" style="--gfrom:${esc(g.bfrom)};--gto:${esc(g.bto)};--rfrom:${esc(g.rfrom)};--rto:${esc(g.rto)};--rglow:${esc(g.rglow)};--sfrom:${esc(g.sfrom || g.rfrom)};--sto:${esc(g.sto || g.rto)}" data-gift="${esc(g.giftId)}" role="document">
     <div class="gview-bg" aria-hidden="true"></div>
     <button type="button" class="gview-x" data-gview-close aria-label="Закрыть 3D-просмотр">✕</button>
     <span class="gview-tag" aria-hidden="true">3D</span>
@@ -75,8 +127,10 @@ function buildHtml(opts) {
         <h2>${esc(g.title)}</h2>
         ${numChip}
       </div>
-      <div class="gview-chips">${rar}${bd}${val}</div>
+      <div class="gview-chips">${rar}${bd}${skChip}${val}</div>
+      ${valueFactsHtml(g, ctx)}
       ${factsHtml(g, ctx)}
+      ${valueTablesHtml(g, ctx)}
       <div class="gview-actions">${actionButtons(opts.actions)}</div>
     </div>
   </div>`;
@@ -111,14 +165,23 @@ function start3d(gift) {
   if (!recipe) throw new Error("no recipe for " + (gift.giftId || gift.model));
   const w = Math.max(180, Math.round(stageEl.clientWidth || 320));
   const h = Math.max(180, Math.round(stageEl.clientHeight || w));
-  stage = createStage(canvas, w);
+  stage = Kit.createStage(canvas, w);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   stage.renderer.setPixelRatio(dpr);
   stage.renderer.setSize(w, h, false);
   stage.camera.aspect = w / h;
   stage.camera.updateProjectionMatrix();
-  const raw = buildRawGroup(recipe);
-  const outer = fitGroup(raw, 2.35);
+  const raw = Kit.buildRawGroup(recipe);
+  // 2.5: скин (стиль) — перекрашиваем материалы до вписывания в кадр
+  let skinDef = gift.skinDef;
+  if (!skinDef && gift.skin && gift.skin !== "classic") {
+    const S = sg();
+    skinDef = (S.SKINS || []).find((s) => s.id === gift.skin) || null;
+  }
+  if (skinDef && gift.skin && gift.skin !== "classic" && typeof Kit.applySkin === "function") {
+    try { Kit.applySkin(raw, skinDef); } catch (e) { console.warn("[gifts-viewer] applySkin:", e); }
+  }
+  const outer = Kit.fitGroup(raw, 2.35);
   const yaw = new THREE.Group();
   yaw.add(outer);
   const startYaw = (recipe.yaw != null ? recipe.yaw : -24) * DEG;
@@ -268,7 +331,7 @@ export function closeGiftViewer(immediate) {
   try {
     if (modelRoot) {
       if (stage && stage.scene) stage.scene.remove(modelRoot);
-      disposeGroup(modelRoot);
+      Kit.disposeGroup(modelRoot);
       modelRoot = null;
     }
     if (stage) {

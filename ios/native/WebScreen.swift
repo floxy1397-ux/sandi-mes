@@ -2,6 +2,9 @@ import SwiftUI
 import Foundation
 import UIKit
 import WebKit
+import PhotosUI
+import UniformTypeIdentifiers
+import AVFoundation
 
 // MARK: - Веб-режим Sandi
 
@@ -62,6 +65,8 @@ struct WebScreen: View {
             )
         }
         .animation(reduceMotion ? nil : Motion.appear, value: errorText)
+        .onAppear { WebAudio.activate() }
+        .onDisappear { WebAudio.deactivate() }
     }
 
     // MARK: - Ошибка загрузки
@@ -115,7 +120,8 @@ private struct SandiWebView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         // Своё имя браузера: бесплатный ngrok не показывает страницу-предупреждение.
-        webView.customUserAgent = "SandiIOS/" + SandiConfig.appVersion
+        // Как в старой оболочке: UA с iPhone/iOS, чтобы веб включал iOS-режим (шрифты 16px, visualViewport, подсказки).
+        webView.customUserAgent = "SandiIOS/\(SandiConfig.appVersion) (iPhone; iOS \(UIDevice.current.systemVersion))"
         webView.allowsBackForwardNavigationGestures = true
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -138,8 +144,9 @@ private struct SandiWebView: UIViewRepresentable {
     // MARK: - Coordinator
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
         var parent: SandiWebView
+        private var pendingOpenPanel: (@MainActor @Sendable ([URL]?) -> Void)?
 
         private var progressObservation: NSKeyValueObservation?
         private var loadedURL: String?
@@ -319,6 +326,25 @@ private struct SandiWebView: UIViewRepresentable {
             parent.errorText = WebScreenSupport.friendlyError(nsError)
         }
 
+        // MARK: Внешние ссылки — в Safari (как в старой оболочке), чтобы не «застрять» в WebView
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+        ) {
+            guard let url = navigationAction.request.url else { decisionHandler(.allow); return }
+            let host = url.host ?? ""
+            let serverHost = URL(string: SandiConfig.server)?.host ?? ""
+            let isMain = navigationAction.targetFrame?.isMainFrame ?? true
+            if isMain, (url.scheme == "http" || url.scheme == "https"), !host.isEmpty, host != serverHost {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
         // MARK: WKUIDelegate — новые окна
 
         func webView(
@@ -329,7 +355,8 @@ private struct SandiWebView: UIViewRepresentable {
         ) -> WKWebView? {
             // target="_blank" / window.open: грузим в этом же webview, а не зовём Safari.
             if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-                if url.scheme == "http" || url.scheme == "https" {
+                let serverHost = URL(string: SandiConfig.server)?.host ?? ""
+                if (url.scheme == "http" || url.scheme == "https"), url.host == serverHost {
                     webView.load(URLRequest(url: url))
                 } else {
                     UIApplication.shared.open(url)
@@ -410,6 +437,86 @@ private struct SandiWebView: UIViewRepresentable {
             } else {
                 decisionHandler(.prompt)
             }
+        }
+
+        // MARK: WKUIDelegate — выбор файлов (фото/видео/файл) для вложений, аватарки, историй, обоев
+
+        func webView(
+            _ webView: WKWebView,
+            runOpenPanelWith parameters: WKOpenPanelParameters,
+            initiatedByFrame frame: WKFrameInfo,
+            completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void
+        ) {
+            pendingOpenPanel = completionHandler
+            let sheet = UIAlertController(title: "Прикрепить", message: "Фото, видео или файл", preferredStyle: .actionSheet)
+            sheet.addAction(UIAlertAction(title: "Фото или видео", style: .default) { [weak self] _ in
+                self?.presentPhotoPicker()
+            })
+            sheet.addAction(UIAlertAction(title: "Файл", style: .default) { [weak self] _ in
+                self?.presentDocumentPicker()
+            })
+            sheet.addAction(UIAlertAction(title: "Отмена", style: .cancel) { [weak self] _ in
+                self?.finishOpenPanel(nil)
+            })
+            if !presentAlert(sheet) { finishOpenPanel(nil) }
+        }
+
+        private func finishOpenPanel(_ urls: [URL]?) {
+            let handler = pendingOpenPanel
+            pendingOpenPanel = nil
+            Task { @MainActor in handler?(urls) }
+        }
+
+        private func presentPhotoPicker() {
+            var cfg = PHPickerConfiguration(photoLibrary: .shared())
+            cfg.filter = .any(of: [.images, .videos])
+            cfg.selectionLimit = 1
+            cfg.preferredAssetRepresentationMode = .current
+            let picker = PHPickerViewController(configuration: cfg)
+            picker.delegate = self
+            guard let top = topViewController() else { finishOpenPanel(nil); return }
+            top.present(picker, animated: true)
+        }
+
+        nonisolated func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            Task { @MainActor in
+                picker.dismiss(animated: true)
+                guard let provider = results.first?.itemProvider else {
+                    self.finishOpenPanel(nil)
+                    return
+                }
+                let typeId = provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) ? UTType.movie.identifier : UTType.image.identifier
+                provider.loadFileRepresentation(forTypeIdentifier: typeId) { [weak self] url, _ in
+                    guard let url else {
+                        Task { @MainActor in self?.finishOpenPanel(nil) }
+                        return
+                    }
+                    let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
+                    let dst = FileManager.default.temporaryDirectory.appendingPathComponent("sandi-upload-\(UUID().uuidString).\(ext)")
+                    do {
+                        try FileManager.default.copyItem(at: url, to: dst)
+                        Task { @MainActor in self?.finishOpenPanel([dst]) }
+                    } catch {
+                        Task { @MainActor in self?.finishOpenPanel(nil) }
+                    }
+                }
+            }
+        }
+
+        private func presentDocumentPicker() {
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+            picker.allowsMultipleSelection = false
+            picker.delegate = self
+            guard let top = topViewController() else { finishOpenPanel(nil); return }
+            top.present(picker, animated: true)
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            finishOpenPanel(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            finishOpenPanel(nil)
         }
 
         // MARK: Алёрты
@@ -601,5 +708,19 @@ private enum WebScreenSupport {
             return "Не удалось установить защищённое соединение с сервером Sandi."
         }
         return "Не удалось загрузить страницу. Проверьте интернет и попробуйте ещё раз."
+    }
+}
+
+
+// MARK: - Аудиосессия для звонков/голосовых в веб-режиме (как в старой оболочке)
+
+private enum WebAudio {
+    static func activate() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try? s.setActive(true)
+    }
+    static func deactivate() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

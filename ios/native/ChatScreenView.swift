@@ -213,7 +213,8 @@ struct ChatScreenView: View {
                 Button { Task { await poll() } } label: { Label("Обновить", systemImage: "arrow.clockwise") }
                 Button { openWebInChat("") } label: { Label("Открыть чат в веб-режиме", systemImage: "safari") }
                 Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
-                Button { model.openWebFeature("Истории и контакты", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Истории и контакты", systemImage: "circle.dashed") }
+                Button { model.openWebFeature("Контакты (кто онлайн)", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
+                Button { model.openWebFeature("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()") } label: { Label("Истории", systemImage: "play.circle.fill") }
                 Button { model.openWebFeature("ИИ-помощник", js: "document.querySelector('#aiBtn')?.click()") } label: { Label("ИИ-помощник", systemImage: "sparkles") }
                 Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (как раньше)", systemImage: "rectangle.stack.fill") }
                 if isChannel {
@@ -328,7 +329,7 @@ struct ChatScreenView: View {
             Spacer(minLength: 4)
             Button("Открыть") {
                 Haptics.light()
-                model.openWeb(target.title)
+                openWebInChat("")
             }
             .font(.system(size: 13, weight: .bold, design: .rounded))
             .foregroundStyle(Sandi.accent3)
@@ -428,32 +429,72 @@ struct ChatScreenView: View {
         }
     }
 
-    /// JS: открыть этот чат в веб-приложении и через 1.6 с выполнить действие.
-    private func openWebInChat(_ action: String) {
-        let key = webChatKey.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
-        let tail = action.isEmpty ? "" : "setTimeout(function(){ \(action) }, 1600);"
-        let js = "(function(){ var k='\(key)'; if (window.sandiOpenChat) window.sandiOpenChat(k); else if (typeof openChat==='function') openChat(k); \(tail) })()"
+    /// Надёжный JS: дождаться загрузки `me`/`chats`, открыть нужный чат (при необходимости добавив временный),
+    /// дождаться `current`, затем — при необходимости SignalR и нужной кнопки — выполнить действие.
+    private func openWebInChat(_ action: String, waitFor: String = "", needsHub: Bool = false) {
+        let rawKey = webChatKey
+        let key = rawKey.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        let hubWait = needsHub ? "await until(function(){ return typeof hub !== 'undefined' && hub && hub.state === 'Connected'; }, 15000);" : ""
+        let waitJS = waitFor.isEmpty ? "" : "await until(function(){ return \(waitFor); }, 9000);"
+        let actionJS = action.isEmpty ? "" : "await new Promise(function(r){ setTimeout(r, 450); }); \(action);"
+        let js = """
+        (async function(){
+          var until = function(fn, ms){ ms = ms || 15000; return new Promise(function(r){ var t = Date.now(); (function p(){ var ok = false; try { ok = !!fn(); } catch(e) {} if (ok) r(1); else if (Date.now() - t > ms) r(0); else setTimeout(p, 90); })(); }); };
+          await until(function(){ return typeof openChat === 'function' && typeof me !== 'undefined' && me && typeof chats !== 'undefined' && chats && chats.size > 0; }, 15000);
+          var k = '\(key)';
+          try { if (chats && !chats.has(k)) { chats.set(k, { key: k, type: k.charAt(0) === '#' ? (k.charAt(1) === 'g' ? 'group' : 'channel') : 'user', username: k.charAt(0) === '#' ? k : k, title: k.charAt(0) === '#' ? k : k, preview: '', lastAt: null, temp: true }); } } catch(e) {}
+          try { openChat(k); } catch(e) {}
+          await until(function(){ return typeof current !== 'undefined' && current && current.key === k; }, 12000);
+          \(hubWait)
+          \(waitJS)
+          \(actionJS)
+        })()
+        """
         model.openWeb(target.title, js: js)
     }
 
     private func attachAction(_ kind: String) {
-        let action: String
         switch kind {
-        case "file": action = "document.querySelector('#fileBtn')?.click()"
-        case "voice": action = "document.querySelector('#sendBtn')?.click()"
-        case "circle": action = "document.querySelector('#circleBtn')?.click()"
-        case "dictate": action = "document.querySelector('#dictateBtn')?.click()"
-        case "sticker": action = "document.querySelector('#stickerBtn')?.click()"
-        case "cmd": action = "document.querySelector('#cmdBtn')?.click()"
-        default: action = ""
+        case "file":
+            openWebInChat("document.querySelector('#fileBtn').click()",
+                          waitFor: "document.querySelector('#fileBtn') && !document.querySelector('#fileBtn').classList.contains('hidden')")
+        case "voice":
+            openWebInChat("document.querySelector('#sendBtn').click()",
+                          waitFor: "document.querySelector('#input') !== null")
+        case "circle":
+            openWebInChat("document.querySelector('#circleBtn').click()",
+                          waitFor: "document.querySelector('#circleBtn') !== null")
+        case "dictate":
+            openWebInChat("document.querySelector('#dictateBtn').click()",
+                          waitFor: "document.querySelector('#dictateBtn') !== null")
+        case "sticker":
+            openWebInChat("document.querySelector('#stickerBtn').click()",
+                          waitFor: "document.querySelector('#stickerBtn') !== null")
+        case "cmd":
+            openWebInChat("document.querySelector('#cmdBtn').click()",
+                          waitFor: "document.querySelector('#cmdBtn') && !document.querySelector('#cmdBtn').classList.contains('hidden')")
+        default:
+            openWebInChat("")
         }
-        openWebInChat(action)
     }
 
     private func callWeb(_ username: String, video: Bool) {
-        let u = username.replacingOccurrences(of: "'", with: "\\'")
+        let u = username.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
         let btn = video ? "#videoCallBtn" : "#audioCallBtn"
-        let js = "(function(){ var u='\(u)'; if (window.sandiOpenChat) window.sandiOpenChat(u); else if (typeof openChat==='function') openChat(u); setTimeout(function(){ document.querySelector('\(btn)')?.click(); }, 1700); })()"
+        let js = """
+        (async function(){
+          var until = function(fn, ms){ ms = ms || 15000; return new Promise(function(r){ var t = Date.now(); (function p(){ var ok = false; try { ok = !!fn(); } catch(e) {} if (ok) r(1); else if (Date.now() - t > ms) r(0); else setTimeout(p, 90); })(); }); };
+          await until(function(){ return typeof openChat === 'function' && typeof me !== 'undefined' && me && typeof chats !== 'undefined' && chats && chats.size > 0; }, 15000);
+          var u = '\(u)';
+          try { if (chats && !chats.has(u)) { chats.set(u, { key: u, type: 'user', username: u, title: u, preview: '', lastAt: null, temp: true }); } } catch(e) {}
+          try { openChat(u); } catch(e) {}
+          await until(function(){ return typeof current !== 'undefined' && current && current.key === u; }, 12000);
+          await until(function(){ return typeof hub !== 'undefined' && hub && hub.state === 'Connected'; }, 15000);
+          await until(function(){ return document.querySelector('\(btn)') !== null; }, 9000);
+          await new Promise(function(r){ setTimeout(r, 500); });
+          document.querySelector('\(btn)')?.click();
+        })()
+        """
         model.openWeb(video ? "Видеозвонок" : "Звонок", js: js)
     }
 

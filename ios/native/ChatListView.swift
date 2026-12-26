@@ -118,7 +118,8 @@ struct ChatListView: View {
             Button { model.openWebFeature("Новый канал", js: "newChannel()") } label: { Label("Новый канал", systemImage: "megaphone.fill") }
             Button { model.openWebFeature("Боты", js: "openBots()") } label: { Label("Боты и создание", systemImage: "cpu") }
             Divider()
-            Button { model.openWebFeature("Истории и контакты", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Истории и контакты", systemImage: "circle.dashed") }
+            Button { model.openWebFeature("Контакты (кто онлайн)", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
+            Button { model.openWebFeature("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()") } label: { Label("Истории", systemImage: "play.circle.fill") }
             Button { model.openWebFeature("Добавить историю", js: "addStory()") } label: { Label("Добавить историю", systemImage: "plus.circle.fill") }
             Button { model.openWebFeature("ИИ-помощник", js: "document.querySelector('#aiBtn')?.click()") } label: { Label("ИИ-помощник", systemImage: "sparkles") }
             Button { model.openWebFeature("Уведомления", js: "document.querySelector('#notifBtn')?.click()") } label: { Label("Уведомления", systemImage: "bell.fill") }

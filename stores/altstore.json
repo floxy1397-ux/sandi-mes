@@ -34,7 +34,7 @@
           "buildVersion": "8",
           "date": "2026-12-06",
           "localizedDescription": "Первый релиз Sandi для iPhone и iPad: чаты, группы, каналы, истории, ИИ-помощник, ИИ-боты, звонки, подарки и оформление. Оболочка загружает актуальную версию Sandi с сервера (сейчас 2.3.1).",
-          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.3.1/Sandi.ipa",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.5.1/Sandi.ipa",
           "size": 158514,
           "minOSVersion": "14.0"
         }

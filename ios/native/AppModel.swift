@@ -45,7 +45,43 @@ final class AppModel: ObservableObject {
 
     init() {
         self.token = Keychain.load()
+        #if targetEnvironment(simulator)
+        // QA-хуки только для симулятора (в устройстве не компилируются): авто-вход и стартовый экран.
+        let qa = ProcessInfo.processInfo.environment
+        if let t = qa["SANDI_QA_TOKEN"], !t.isEmpty {
+            self.token = t
+            Keychain.save(t)
+        }
+        if qa["SANDI_QA_LOGOUT"] == "1" {
+            self.token = nil
+            Keychain.clear()
+        }
+        #endif
     }
+
+    #if targetEnvironment(simulator)
+    /// Автоматический старт нужного экрана для скриншотов в симуляторе (см. .github/workflows/ios-sim.yml).
+    private func applyQAHooks() {
+        let env = ProcessInfo.processInfo.environment
+        if let tab = env["SANDI_QA_TAB"] {
+            switch tab {
+            case "gifts": self.tab = .gifts
+            case "bots": self.tab = .bots
+            case "profile": self.tab = .profile
+            default: self.tab = .chats
+            }
+        }
+        if let gift = env["SANDI_QA_GIFT"], !gift.isEmpty {
+            self.path = [.gift(gift)]
+        } else if let chat = env["SANDI_QA_CHAT"], !chat.isEmpty {
+            let isSelf = chat == me?.username
+            let title = isSelf ? "Избранное" : chat
+            self.path = [.chat(ChatTarget(kind: .dm(chat), title: title, subtitle: isSelf ? "Заметки и сохранённое" : "Sandi"), zoom: false)]
+        } else if env["SANDI_QA_WEB"] == "1" {
+            self.path = [.web(WebTarget(url: SandiConfig.webApp, title: "Веб-версия"))]
+        }
+    }
+    #endif
 
     // MARK: - Аватар/медиа
 
@@ -134,6 +170,9 @@ final class AppModel: ObservableObject {
         } catch {
             offlineError = "Не удалось подключиться к серверу Sandi"
         }
+        #if targetEnvironment(simulator)
+        applyQAHooks()
+        #endif
         bootstrapped = true
     }
 

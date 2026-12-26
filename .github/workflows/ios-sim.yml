@@ -1,0 +1,114 @@
+name: Sandi iOS simulator QA
+
+# Ручной прогон нативного приложения в iOS-симуляторе: запуск, скриншоты ключевых экранов, логи.
+# Нужен для проверки, что приложение реально стартует и рисует интерфейс (на устройстве проверяет владелец).
+on:
+  workflow_dispatch:
+    inputs:
+      qa_token:
+        description: "Токен QA-аккаунта Sandi (iosqa) для авто-входа в симуляторе"
+        required: false
+        type: string
+      qa_chat:
+        description: "С кем открыть чат (username, по умолчанию iosqa)"
+        required: false
+        default: "iosqa"
+        type: string
+      qa_gift:
+        description: "Какой подарок открыть (id, по умолчанию crown)"
+        required: false
+        default: "crown"
+        type: string
+      qa_tab:
+        description: "Стартовая вкладка: chats, gifts, bots, profile"
+        required: false
+        default: "chats"
+        type: string
+
+jobs:
+  sim:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode и доступные симуляторы
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list devices available | grep -E 'iPhone|iOS' | head -20
+
+      - name: Собрать приложение для симулятора
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          APP="build-sim/Payload/Sandi.app"
+          rm -rf build-sim
+          mkdir -p "$APP/gifts"
+          xcrun --sdk iphonesimulator swiftc \
+            -sdk "$SDK" -target arm64-apple-ios18.0-simulator -O -swift-version 5 -parse-as-library \
+            -module-name Sandi \
+            -framework SwiftUI -framework UIKit -framework WebKit -framework Security -framework AVFoundation \
+            ios/native/*.swift -o "$APP/Sandi"
+          cp ios/Info.plist "$APP/Info.plist"
+          plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$APP/Info.plist"
+          plutil -replace DTPlatformName -string iphonesimulator "$APP/Info.plist"
+          cp ios/icon.png "$APP/icon.png"
+          for s in "60x60@2x:120" "60x60@3x:180"; do
+            name="${s%%:*}"; px="${s##*:}"
+            sips -s format png -z "$px" "$px" ios/icon.png --out "$APP/AppIcon$name.png" >/dev/null
+          done
+          curl -fsSL --retry 2 --max-time 240 -o build-sim/gifts.zip "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.5.1/gifts-2.5.1.zip" || true
+          if [ -f build-sim/gifts.zip ]; then unzip -q -o build-sim/gifts.zip -d "$APP/gifts" || true; fi
+          printf 'APPL????' > "$APP/PkgInfo"
+          codesign --force --sign - "$APP"
+          echo "sim app: $(du -sh "$APP" | cut -f1), gifts: $(find "$APP/gifts" -name '*.png' | wc -l | tr -d ' ')"
+
+      - name: Запустить в симуляторе и снять скриншоты
+        env:
+          QA_TOKEN: ${{ inputs.qa_token }}
+          QA_CHAT: ${{ inputs.qa_chat }}
+          QA_GIFT: ${{ inputs.qa_gift }}
+          QA_TAB: ${{ inputs.qa_tab }}
+        run: |
+          set -uo pipefail
+          [ -n "${QA_TOKEN:-}" ] && echo "::add-mask::$QA_TOKEN"
+          mkdir -p screens
+          UDID="$(xcrun simctl list devices available | grep -E 'iPhone (17|16|15)' | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
+          if [ -z "$UDID" ]; then
+            echo "Нет iPhone-симулятора"; xcrun simctl list devices available; exit 1
+          fi
+          echo "UDID=$UDID"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b || true
+          xcrun simctl ui "$UDID" appearance dark 2>/dev/null || true
+          xcrun simctl install "$UDID" build-sim/Payload/Sandi.app
+          shot() {
+            name="$1"; shift
+            echo "== $name =="
+            env "$@" xcrun simctl launch "$UDID" app.sandi.messenger 2>&1 | tee "screens/${name}.launch.log" || true
+            sleep 10
+            xcrun simctl io "$UDID" screenshot "screens/${name}.png" 2>&1 || true
+            xcrun simctl spawn "$UDID" log show --last 25s --style compact --predicate 'process == "Sandi"' 2>/dev/null | tail -60 > "screens/${name}.log" || true
+            xcrun simctl terminate "$UDID" app.sandi.messenger 2>/dev/null || true
+            sleep 1
+          }
+          shot 01-login SIMCTL_CHILD_SANDI_QA_LOGOUT=1
+          shot 02-chats SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_TAB=chats
+          shot 03-gifts SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_TAB=gifts
+          shot 04-bots SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_TAB=bots
+          shot 05-profile SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_TAB=profile
+          shot 06-chat SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_CHAT="$QA_CHAT"
+          shot 07-gift SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_GIFT="$QA_GIFT"
+          shot 08-web SIMCTL_CHILD_SANDI_QA_TOKEN="$QA_TOKEN" SIMCTL_CHILD_SANDI_QA_WEB=1
+          ls -la screens
+          echo "== падения/ошибки в логах =="
+          grep -hE 'Fatal|fatal|crash|Crash|Terminating|precondition|UIScene|SceneDelegate' screens/*.log || echo "нет явных падений в логах"
+
+      - name: Артефакт скриншотов
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: screens
+          retention-days: 14

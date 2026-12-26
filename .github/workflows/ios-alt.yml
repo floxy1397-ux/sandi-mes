@@ -1,0 +1,39 @@
+name: Sandi iOS build (alt runner macos-15)
+
+# Запасной путь: если очередь macos-26 большая — собираем на macos-15 с Xcode 26.x.
+# Артефакт тот же: Sandi-ipa. Запуск вручную (workflow_dispatch).
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Выбрать Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          for x in /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app /Applications/Xcode_26.4.1.app /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app /Applications/Xcode_26.0.1.app; do
+            if [ -d "$x" ]; then echo "Выбираю $x"; sudo xcode-select -s "$x"; break; fi
+          done
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Собрать Sandi.ipa
+        run: bash ios/build.sh
+
+      - name: Проверить, что приложение собралось
+        run: |
+          test -f ios/build/Sandi.ipa
+          unzip -l ios/build/Sandi.ipa | head -20
+          echo "gifts: $(unzip -l ios/build/Sandi.ipa | grep -c 'gifts/.*\.png' || true)"
+          ls -la ios/build/Sandi.ipa
+
+      - name: Загрузить артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sandi-ipa-alt
+          path: ios/build/Sandi.ipa
+          retention-days: 14

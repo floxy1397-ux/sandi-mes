@@ -144,8 +144,29 @@ final class AppModel: ObservableObject {
         push(.chat(target, zoom: false))
     }
 
-    func openWeb(_ title: String, url: String? = nil) {
-        push(.web(WebTarget(url: url ?? SandiConfig.webApp, title: title)))
+    func openWeb(_ title: String, url: String? = nil, js: String? = nil) {
+        push(.web(WebTarget(url: url ?? SandiConfig.webApp, title: title, js: js)))
+    }
+
+    /// Открыть конкретную функцию веб-версии (звонки, истории, ИИ, настройки, вложения и т.п.).
+    func openWebFeature(_ title: String, js: String) {
+        openWeb(title, js: js)
+    }
+
+    /// Промокод: нативно, без веба. Возвращает (успех, сообщение).
+    func redeemPromo(_ code: String) async -> (Bool, String) {
+        guard let token else { return (false, "Нужно войти") }
+        let c = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.isEmpty else { return (false, "Введите код") }
+        do {
+            let r: PromoResponse = try await API.request("POST", "/coins/promo", body: ["code": c], token: token)
+            coins = r.coins
+            return (true, "Промокод активирован: +\(r.added) scoins. Баланс: \(Fmt.coins(r.coins)).")
+        } catch let e as APIError {
+            return (false, e.message)
+        } catch {
+            return (false, "Не удалось активировать промокод")
+        }
     }
 
     // MARK: - Авторизация
@@ -293,14 +314,25 @@ final class AppModel: ObservableObject {
         if chats.isEmpty { chatsLoading = true }
         chatsError = nil
         defer { chatsLoading = false }
-        let dm: [ChatItem] = (try? await API.request("GET", "/chats", token: token)) ?? []
-        let gr: [GroupItem] = (try? await API.request("GET", "/groups", token: token)) ?? []
-        let ch: [ChannelItem] = (try? await API.request("GET", "/channels", token: token)) ?? []
-        if dm.isEmpty && gr.isEmpty && ch.isEmpty && chats.isEmpty {
-            // возможно, сеть/ошибка — проверим отдельно
-            if let e = await checkChatsError() { chatsError = e }
-        }
+
+        // Каждый источник грузим отдельно: если один запрос не прошёл (таймаут/429 ngrok),
+        // не заменяем весь список чатов «огрызком» — старые записи этого типа сохраняем.
+        var dmOK = false, grOK = false, chOK = false
+        var dm: [ChatItem] = []
+        var gr: [GroupItem] = []
+        var ch: [ChannelItem] = []
+        do { dm = try await API.request("GET", "/chats", token: token); dmOK = true } catch let e as APIError { if e.status == 401 { return } } catch {}
+        do { gr = try await API.request("GET", "/groups", token: token); grOK = true } catch {}
+        do { ch = try await API.request("GET", "/channels", token: token); chOK = true } catch {}
+
+        let old = chats
         let myName = me?.username ?? ""
+        if !dmOK && !grOK && !chOK {
+            // Ничего не получилось: показываем ошибку только если список пуст; иначе оставляем как было.
+            if old.isEmpty, let e = await checkChatsError() { chatsError = e }
+            return
+        }
+
         var out: [ChatEntry] = []
         for c in dm {
             let isSelf = c.username == myName
@@ -356,40 +388,53 @@ final class AppModel: ObservableObject {
                 badge: c.role == "owner" ? "владелец" : (c.role == "admin" ? "админ" : nil)
             ))
         }
+        // Источник не ответил — оставляем прежние записи этого типа, чтобы список не «схлопывался».
+        if !dmOK {
+            for e in old where e.id.hasPrefix("dm:") && !out.contains(where: { $0.id == e.id }) { out.append(e) }
+        }
+        if !grOK {
+            for e in old where e.id.hasPrefix("g:") && !out.contains(where: { $0.id == e.id }) { out.append(e) }
+        }
+        if !chOK {
+            for e in old where e.id.hasPrefix("c:") && !out.contains(where: { $0.id == e.id }) { out.append(e) }
+        }
+
         // «Избранное» (чат с самим собой) есть всегда — как в вебе и Telegram.
         if !myName.isEmpty && !out.contains(where: { $0.id == "dm:" + myName }) {
-            var prev = "Заметки и сохранённое"
-            var tm = nowISO()
-            if let rows: [MsgItem] = try? await API.request("GET", "/messages/" + API.pathEncoded(myName), token: token), let last = rows.last {
-                prev = previewText(kind: last.kind, text: last.text)
-                tm = last.sentAt
+            if let oldSelf = old.first(where: { $0.id == "dm:" + myName }) {
+                out.append(oldSelf)
+            } else {
+                var prev = "Заметки и сохранённое"
+                var tm = nowISO()
+                if let rows: [MsgItem] = try? await API.request("GET", "/messages/" + API.pathEncoded(myName), token: token), let last = rows.last {
+                    prev = previewText(kind: last.kind, text: last.text)
+                    tm = last.sentAt
+                }
+                out.append(ChatEntry(
+                    id: "dm:" + myName,
+                    target: ChatTarget(kind: .dm(myName), title: "Избранное", subtitle: "Заметки и сохранённое"),
+                    title: "Избранное",
+                    preview: prev,
+                    time: tm,
+                    unread: 0,
+                    avatar: "emoji:🔖:#3F48CC:#22B14C",
+                    isBot: false,
+                    online: false,
+                    muted: false,
+                    badge: "вы"
+                ))
             }
-            out.append(ChatEntry(
-                id: "dm:" + myName,
-                target: ChatTarget(kind: .dm(myName), title: "Избранное", subtitle: "Заметки и сохранённое"),
-                title: "Избранное",
-                preview: prev,
-                time: tm,
-                unread: 0,
-                avatar: "emoji:🔖:#3F48CC:#22B14C",
-                isBot: false,
-                online: false,
-                muted: false,
-                badge: "вы"
-            ))
         }
-        var sorted = out.sorted { (Fmt.date($0.time) ?? .distantPast) > (Fmt.date($1.time) ?? .distantPast) }
+
+        var seen = Set<String>()
+        var unique: [ChatEntry] = []
+        for e in out where seen.insert(e.id).inserted { unique.append(e) }
+        var sorted = unique.sorted { (Fmt.date($0.time) ?? .distantPast) > (Fmt.date($1.time) ?? .distantPast) }
         if !myName.isEmpty, let i = sorted.firstIndex(where: { $0.id == "dm:" + myName }) {
             let selfEntry = sorted.remove(at: i)
             sorted.insert(selfEntry, at: 0)
         }
-        chats = sorted
-    }
-
-    private func nowISO() -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: Date())
+        if chats != sorted { chats = sorted }
     }
 
     private func checkChatsError() async -> String? {
@@ -554,9 +599,11 @@ final class AppModel: ObservableObject {
         chatPollTask?.cancel()
         chatPollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 4_500_000_000)
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
                 guard !Task.isCancelled else { break }
-                await self?.refreshChats()
+                guard let self else { break }
+                // Пока открыт чат/подарки/профиль — список не дёргаем (меньше запросов, нет лимитов ngrok).
+                if self.path.isEmpty && self.tab == .chats { await self.refreshChats() }
             }
         }
     }

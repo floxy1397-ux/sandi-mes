@@ -5,10 +5,18 @@ import UIKit
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("sandi.snow") private var snowOn = true
+    @AppStorage("sandi.fullmode") private var fullMode = false
 
     var body: some View {
         ZStack(alignment: .top) {
             SandiBackground()
+            // Снег как в старой версии: за контентом (виден в чатах и списке чатов), отключается в настройках.
+            if snowOn {
+                SnowOverlay()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
             content
             ToastOverlay(toast: model.toast)
                 .padding(.top, 6)
@@ -32,6 +40,9 @@ struct RootView: View {
             OfflineView()
         } else if model.needUsername {
             LoginView()
+        } else if fullMode {
+            // «Полная версия» — старый режим IPA: всё веб-приложение Sandi (звонки, истории, настройки, ИИ и т.д.).
+            WebScreen(target: WebTarget(url: SandiConfig.webApp, title: "Sandi · полная версия"), isRoot: true)
         } else {
             ShellView()
         }
@@ -137,13 +148,9 @@ struct ShellView: View {
     @ViewBuilder
     private func destination(_ route: Route) -> some View {
         switch route {
-        case .chat(let target, let zoom):
-            if zoom {
-                ChatScreenView(target: target)
-                    .navigationTransition(.zoom(sourceID: target.zoomID, in: zoomNS))
-            } else {
-                ChatScreenView(target: target)
-            }
+        case .chat(let target, _):
+            // Обычный системный push/pop: zoom-переход в 2.6.0–2.6.1 иногда «отпрыгивал» при закрытии чата.
+            ChatScreenView(target: target)
         case .gift(let id):
             GiftDetailView(giftId: id)
         case .web(let target):

@@ -12,6 +12,7 @@ struct ProfileView: View {
     @State private var refreshing = false
     @State private var glow = false
     @State private var showLogoutConfirm = false
+    @State private var showSettings = false
 
     // MARK: - Производные значения
 
@@ -109,6 +110,9 @@ struct ProfileView: View {
         } message: {
             Text("Вы сможете снова войти с тем же email. Переписка, подарки и боты останутся на сервере.")
         }
+        .sheet(isPresented: $showSettings) {
+            SettingsView().environmentObject(model)
+        }
         .onAppear {
             if !appeared { appeared = true }
             startGlow()
@@ -128,6 +132,10 @@ struct ProfileView: View {
                     .foregroundStyle(model.infinite ? Sandi.gold : Sandi.faint)
             }
             Spacer(minLength: 6)
+            GlassIconButton(systemName: "gearshape.fill", size: 42) {
+                showSettings = true
+            }
+            .accessibilityLabel("Настройки")
             refreshButton
         }
         .padding(.horizontal, 14)
@@ -399,6 +407,15 @@ struct ProfileView: View {
     private var quickLinks: some View {
         VStack(spacing: 0) {
             ProfileActionRow(
+                icon: "gearshape.fill",
+                title: "Настройки и все функции",
+                subtitle: "Промокоды, снег, истории, звонки, ИИ, полный режим",
+                tint: Sandi.accent3
+            ) {
+                showSettings = true
+            }
+            ProfileRowDivider()
+            ProfileActionRow(
                 icon: "gift.fill",
                 title: "Мои подарки",
                 subtitle: "Коллекция, витрина и продажа",
@@ -425,6 +442,10 @@ struct ProfileView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Сервисы и документы", subtitle: "Веб-версия, правила и безопасность")
             VStack(spacing: 0) {
+                ProfileActionRow(icon: "rectangle.stack.fill", title: "Полная версия (как раньше)", subtitle: "Всё веб-приложение Sandi в одном экране", tint: Sandi.accent2) {
+                    model.openWeb("Sandi · полная версия")
+                }
+                ProfileRowDivider()
                 ProfileActionRow(icon: "safari.fill", title: "Веб-версия Sandi", tint: Sandi.accent3) {
                     model.openWeb("Sandi")
                 }

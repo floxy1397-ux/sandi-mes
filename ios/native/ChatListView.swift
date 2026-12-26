@@ -6,6 +6,7 @@ struct ChatListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var search = ""
     @State private var showSearch = false
+    @State private var activeSheet: ListSheet?
     @FocusState private var searchFocused: Bool
 
     private var filtered: [ChatEntry] {
@@ -37,12 +38,14 @@ struct ChatListView: View {
                 } else {
                     ForEach(Array(filtered.enumerated()), id: \.element.id) { idx, entry in
                         ChatRow(entry: entry, token: model.token, reduceMotion: reduceMotion)
-                            .matchedTransitionSource(id: entry.target.zoomID, in: zoomNS)
                             .onTapGesture {
                                 Haptics.light()
-                                model.push(.chat(entry.target, zoom: true))
+                                model.push(.chat(entry.target, zoom: false))
                             }
                             .contextMenu {
+                                Button {
+                                    activeSheet = .profile(peerTarget(for: entry.target))
+                                } label: { Label("Профиль", systemImage: "person.crop.circle") }
                                 Button {
                                     model.push(.chat(entry.target, zoom: false))
                                 } label: { Label("Открыть", systemImage: "bubble.left.fill") }
@@ -83,9 +86,55 @@ struct ChatListView: View {
         }
         .animation(Motion.appear, value: showSearch)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .settings:
+                SettingsView().environmentObject(model)
+            case .profile(let peer):
+                PeerProfileView(target: peer).environmentObject(model)
+            }
+        }
         .task {
             if model.chats.isEmpty { await model.refreshChats() }
         }
+        .onAppear {
+            // Вернулись из чата/настроек — тихо обновляем список (в чате поллинг списка на паузе).
+            if !model.chats.isEmpty { Task { await model.refreshChats() } }
+        }
+    }
+
+    private func peerTarget(for target: ChatTarget) -> PeerTarget {
+        switch target.kind {
+        case .dm(let u): return .user(username: u, title: target.title)
+        case .channel(let id): return .channel(id: id, title: target.title)
+        case .group(let id): return .group(id: id, title: target.title)
+        }
+    }
+
+    private var plusMenu: some View {
+        Menu {
+            Button { model.openWebFeature("Новый чат", js: "document.querySelector('#search')?.focus()") } label: { Label("Новый чат (поиск людей)", systemImage: "person.badge.plus") }
+            Button { model.openWebFeature("Новая группа", js: "newGroup()") } label: { Label("Новая группа", systemImage: "person.3.fill") }
+            Button { model.openWebFeature("Новый канал", js: "newChannel()") } label: { Label("Новый канал", systemImage: "megaphone.fill") }
+            Button { model.openWebFeature("Боты", js: "openBots()") } label: { Label("Боты и создание", systemImage: "cpu") }
+            Divider()
+            Button { model.openWebFeature("Истории и контакты", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Истории и контакты", systemImage: "circle.dashed") }
+            Button { model.openWebFeature("Добавить историю", js: "addStory()") } label: { Label("Добавить историю", systemImage: "plus.circle.fill") }
+            Button { model.openWebFeature("ИИ-помощник", js: "document.querySelector('#aiBtn')?.click()") } label: { Label("ИИ-помощник", systemImage: "sparkles") }
+            Button { model.openWebFeature("Уведомления", js: "document.querySelector('#notifBtn')?.click()") } label: { Label("Уведомления", systemImage: "bell.fill") }
+            Button { model.openWebFeature("Звонки", js: "document.querySelector('[data-tab=\"calls\"]')?.click()") } label: { Label("Звонки", systemImage: "phone.fill") }
+            Divider()
+            Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
+            Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (как раньше)", systemImage: "rectangle.stack.fill") }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Sandi.text)
+                .frame(width: 42, height: 42)
+                .contentShape(Circle())
+                .sandiGlass(Circle(), interactive: true)
+        }
+        .accessibilityLabel("Создать и другие функции")
     }
 
     private var header: some View {
@@ -100,6 +149,7 @@ struct ChatListView: View {
                     .contentTransition(.numericText())
             }
             Spacer(minLength: 6)
+            plusMenu
             GlassIconButton(systemName: showSearch ? "xmark" : "magnifyingglass", size: 42) {
                 withAnimation(Motion.tab) {
                     showSearch.toggle()
@@ -235,5 +285,18 @@ struct ChatRow: View {
                 .fill(Color.white.opacity(0.001))
         )
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+
+private enum ListSheet: Identifiable {
+    case settings
+    case profile(PeerTarget)
+
+    var id: String {
+        switch self {
+        case .settings: return "settings"
+        case .profile(let p): return "p:" + p.id
+        }
     }
 }

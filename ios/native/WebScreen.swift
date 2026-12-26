@@ -9,9 +9,12 @@ import WebKit
 /// Вызывается из Shell как destination для `Route.web(WebTarget)`; системный nav bar скрыт.
 struct WebScreen: View {
     let target: WebTarget
+    /// true — экран открыт как «полный режим» (корень приложения, как старая IPA).
+    var isRoot: Bool = false
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("sandi.fullmode") private var fullMode = false
 
     @State private var isLoading = true
     @State private var progress: Double = 0
@@ -30,6 +33,7 @@ struct WebScreen: View {
             SandiWebView(
                 urlString: target.url,
                 token: model.token,
+                triggerJS: target.js,
                 reloadToken: reloadToken,
                 isLoading: $isLoading,
                 progress: $progress,
@@ -52,9 +56,9 @@ struct WebScreen: View {
                 isLoading: isLoading,
                 progress: progress,
                 reduceMotion: reduceMotion,
-                onBack: { model.pop() },
+                onBack: { if isRoot { fullMode = false } else { model.pop() } },
                 onReload: { reload() },
-                onClose: { model.pop() }
+                onClose: { if isRoot { fullMode = false } else { model.pop() } }
             )
         }
         .animation(reduceMotion ? nil : Motion.appear, value: errorText)
@@ -91,6 +95,7 @@ struct WebScreen: View {
 private struct SandiWebView: UIViewRepresentable {
     let urlString: String
     let token: String?
+    let triggerJS: String?
     let reloadToken: Int
     @Binding var isLoading: Bool
     @Binding var progress: Double
@@ -141,6 +146,7 @@ private struct SandiWebView: UIViewRepresentable {
         private var lastReloadToken: Int
         private var injected = false
         private var lastFailed = false
+        private var jsDone = false
 
         init(parent: SandiWebView) {
             self.parent = parent
@@ -179,6 +185,7 @@ private struct SandiWebView: UIViewRepresentable {
             loadedURL = urlString
             lastFailed = false
             injected = false
+            jsDone = false
             guard let url = URL(string: urlString) else {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -199,6 +206,7 @@ private struct SandiWebView: UIViewRepresentable {
             let wasFailed = lastFailed
             lastFailed = false
             injected = false
+            jsDone = false
             if wasFailed || webView.url == nil {
                 loadTarget(in: webView, urlString: parent.urlString)
             } else {
@@ -220,16 +228,34 @@ private struct SandiWebView: UIViewRepresentable {
 
         /// Один раз после загрузки /app/ кладём токен в localStorage и перезагружаем страницу.
         /// Флаг `injected` не даёт зациклить reload; токен не логируется.
-        private func injectTokenIfNeeded(into webView: WKWebView) {
-            guard !injected else { return }
-            guard let token = parent.token, !token.isEmpty else { return }
+        @discardableResult
+        private func injectTokenIfNeeded(into webView: WKWebView) -> Bool {
+            guard !injected else { return false }
+            guard let token = parent.token, !token.isEmpty else { return false }
             let currentURL = webView.url?.absoluteString ?? ""
             let isApp = WebScreenSupport.isWebAppURL(currentURL) || WebScreenSupport.isWebAppURL(parent.urlString)
-            guard isApp else { return }
+            guard isApp else { return false }
             injected = true
             let literal = WebScreenSupport.jsStringLiteral(token)
             let js = "localStorage.setItem('token', \(literal));localStorage.setItem('pushAsked','1');location.reload();"
             webView.evaluateJavaScript(js, completionHandler: nil)
+            return true
+        }
+
+        /// Выполняет отложенную JS-команду (открыть настройки/звонок/вложение/истории и т.п.)
+        /// один раз — после того, как страница загрузилась и токен уже подставлен.
+        private func runTriggerJSIfNeeded(in webView: WKWebView) {
+            guard let js = parent.triggerJS, !js.isEmpty, !jsDone else { return }
+            let currentURL = webView.url?.absoluteString ?? ""
+            let isApp = WebScreenSupport.isWebAppURL(currentURL) || WebScreenSupport.isWebAppURL(parent.urlString)
+            guard isApp else { return }
+            jsDone = true
+            Task { @MainActor [weak self] in
+                // Даём веб-приложению подняться (загрузка чатов/настроек) и выполнить команду.
+                try? await Task.sleep(nanoseconds: 1_100_000_000)
+                guard let self, !Task.isCancelled else { return }
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
         }
 
         // MARK: WKNavigationDelegate
@@ -251,7 +277,8 @@ private struct SandiWebView: UIViewRepresentable {
             parent.isLoading = false
             parent.progress = 1
             parent.errorText = nil
-            injectTokenIfNeeded(into: webView)
+            let didInject = injectTokenIfNeeded(into: webView)
+            if !didInject { runTriggerJSIfNeeded(in: webView) }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -265,6 +292,7 @@ private struct SandiWebView: UIViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             lastFailed = false
             injected = false
+            jsDone = false
             loadTarget(in: webView, urlString: parent.urlString)
         }
 

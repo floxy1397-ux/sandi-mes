@@ -387,6 +387,63 @@ enum Route: Hashable {
 struct WebTarget: Hashable {
     let url: String
     let title: String
+    /// Необязательная JS-команда, которая выполнится в веб-приложении после загрузки
+    /// (например, `openSettings({ page: true })` или клик по `#aiBtn`).
+    var js: String? = nil
+}
+
+struct PromoResponse: Decodable {
+    let coins: Int
+    let added: Int
+}
+
+struct UserProfile: Decodable {
+    let username: String
+    let online: Bool?
+    let lastSeen: String?
+    let avatar: String?
+    let displayGifts: String?
+    let displayGiftIds: String?
+}
+
+struct BotPublic: Decodable {
+    let id: Int64
+    let username: String
+    let title: String
+    let emoji: String?
+    let description: String?
+    let commands: [BotCmd]?
+    let welcome: String?
+    let isBot: Bool?
+}
+
+struct ChannelInfo: Decodable {
+    let id: Int64
+    let title: String
+    let about: String?
+    let username: String?
+    let invite: String?
+    let avatar: String?
+    let comments: Bool?
+    let signatures: Bool?
+    let pinned: ChannelPostItem?
+    let owner: String?
+    let subscribers: Int?
+    let role: String?
+    let muted: Bool?
+}
+
+struct GroupMember: Decodable, Hashable {
+    let username: String
+    let avatar: String?
+    let online: Bool?
+}
+
+struct GroupInfo: Decodable {
+    let id: Int64
+    let title: String
+    let owner: String?
+    let members: [GroupMember]?
 }
 
 // MARK: - Парсер подарков (11 частей 2.5, 9 частей 2.4, 3 части legacy)

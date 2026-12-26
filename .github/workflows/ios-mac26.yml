@@ -1,0 +1,29 @@
+name: Sandi iOS build (macos-26 backup)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode и SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Собрать Sandi.ipa
+        run: bash ios/build.sh
+      - name: Проверить IPA
+        run: |
+          test -f ios/build/Sandi.ipa
+          unzip -l ios/build/Sandi.ipa | head -12
+          echo "gifts: $(unzip -l ios/build/Sandi.ipa | grep -c 'gifts/.*\.png' || true)"
+          ls -la ios/build/Sandi.ipa
+      - name: Загрузить артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sandi-ipa-mac26
+          path: ios/build/Sandi.ipa
+          retention-days: 14

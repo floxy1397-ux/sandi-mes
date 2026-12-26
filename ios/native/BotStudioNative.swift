@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Foundation
 
 // MARK: - Боты: нативная студия и панель команд
 //
@@ -246,7 +247,7 @@ private enum BotStudioPage: Equatable {
     case edit
 }
 
-private enum BotEditorMode {
+private enum BotEditorMode: Equatable {
     case plan
     case create
     case edit
@@ -832,11 +833,14 @@ private struct BotFieldsEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6))
             } else {
                 VStack(spacing: 7) {
-                    ForEach(Array(draft.commands.enumerated()), id: \.element.id) { pair in
+                    // `ForEach` по Binding-массиву: каждая строка получает Binding<BotCommandDraft>
+                    // и сразу пишет в черновик. Удаление — по стабильному UUID.
+                    ForEach($draft.commands) { row in
+                        let rowID = row.wrappedValue.id
                         BotCommandEditorRow(
-                            index: pair.offset,
-                            command: $draft.commands[pair.offset],
-                            onDelete: { removeCommand(id: pair.element.id) }
+                            index: draft.commands.firstIndex(where: { $0.id == rowID }) ?? 0,
+                            command: row,
+                            onDelete: { removeCommand(id: rowID) }
                         )
                     }
                 }
@@ -1246,9 +1250,7 @@ private struct BotStudioCard: View {
 
     private var chipsRow: some View {
         HStack(spacing: 6) {
-            if isAI {
-                BotMetaChip(icon: "sparkles", text: "ИИ-бот", tint: Sandi.accent3)
-            } else {
+            if !isAI {
                 BotMetaChip(icon: "key.fill", text: "по токену", tint: Sandi.gold)
             }
             BotMetaChip(icon: "terminal.fill", text: BotStudioRules.commandsLabel(commandCount))
@@ -1383,7 +1385,7 @@ struct BotStudioView: View {
     // Страница и список
     @State private var page: BotStudioPage = .list
     @State private var bots: [BotFull] = []
-    @State private var loading = false
+    @State private var loading = true
     @State private var loadError: String?
     @State private var editingBot: BotFull?
 
@@ -1576,6 +1578,7 @@ struct BotStudioView: View {
                         onOpen: { openChatFromStudio(bot) },
                         onEdit: { startEdit(bot) },
                         onDelete: {
+                            guard deletingID == nil else { return }
                             botToDelete = bot
                             showDeleteConfirm = true
                         },
@@ -1952,14 +1955,21 @@ struct BotStudioView: View {
     }
 
     private func startEdit(_ bot: BotFull) {
+        guard deletingID == nil else { return }
         editingBot = bot
         page = .edit
     }
 
     private func openChatFromStudio(_ bot: BotFull) {
+        guard deletingID == nil else { return }
+        Haptics.light()
+        // Если этот чат уже открыт под листом (студия из меню чата) — не кладём второй такой же.
+        if chatIsOpen(with: bot.username) {
+            dismiss()
+            return
+        }
         let m = model
         let target = ChatTarget(kind: .dm(bot.username), title: bot.title, subtitle: "бот")
-        Haptics.light()
         dismiss()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             MainActor.assumeIsolated {
@@ -1997,31 +2007,61 @@ struct BotStudioView: View {
     /// После создания/сохранения: сразу обновляем локальный список и `model.bots`,
     /// затем перечитываем `/bots`, чтобы подтянуть серверную нормализацию полей.
     private func handleSaved(_ saved: BotFull, created: Bool) {
+        let previous = editingBot
         let merged = merging(saved, into: bots)
         bots = merged
         model.bots = merged
         editingBot = nil
-        page = .list
+        // Если пользователь уже ушёл с формы (назад/в ИИ), не дёргаем его текущий экран.
+        if page == .manual || page == .edit { page = .list }
         Haptics.success()
         notify(
             created ? "Бот @\(saved.username) создан" : "Бот @\(saved.username) сохранён",
             icon: created ? "sparkles" : "checkmark.circle.fill",
             color: Sandi.success
         )
+        // Если у бота сменили @username, а его чат открыт под листом, обновляем адрес чата:
+        // иначе ChatScreen остался бы со старым username и получал 404 при загрузке сообщений.
+        // Делаем это сразу (до перечитывания /bots), чтобы не было окна, в котором чат ещё старый.
+        if !created, let old = previous, old.username.caseInsensitiveCompare(saved.username) != .orderedSame,
+           chatIsOpen(with: old.username) {
+            let m = model
+            let oldName = old.username
+            let newTarget = ChatTarget(kind: .dm(saved.username), title: saved.title, subtitle: "бот")
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated {
+                    guard let last = m.path.last, case .chat(let current, _) = last,
+                          let dm = current.dmUsername,
+                          dm.caseInsensitiveCompare(oldName) == .orderedSame else { return }
+                    m.path[m.path.count - 1] = .chat(newTarget, zoom: false)
+                }
+            }
+        }
         Task { @MainActor in
             await model.loadBots()
             bots = model.bots
         }
     }
 
+    /// Открыт ли сейчас чат именно с этим @username (верх стека навигации).
+    private func chatIsOpen(with username: String) -> Bool {
+        guard let last = model.path.last, case .chat(let target, _) = last, let dm = target.dmUsername else { return false }
+        return dm.caseInsensitiveCompare(username) == .orderedSame
+    }
+
     private func handleCreated(_ created: BotFull, message: String, icon: String) {
         let merged = merging(created, into: bots)
         bots = merged
         model.bots = merged
-        hasPlan = false
-        planDraft = BotDraft()
-        planError = nil
-        page = .list
+        // Если пользователь уже ушёл с ИИ-мастера (назад, форма, список) — только обновляем
+        // список и показываем тост, не переключая его текущий экран.
+        if page == .ai {
+            hasPlan = false
+            planDraft = BotDraft()
+            planError = nil
+            page = .list
+        }
         Haptics.success()
         notify(message, icon: icon, color: Sandi.success)
         Task { @MainActor in
@@ -2048,8 +2088,25 @@ struct BotStudioView: View {
                 let remaining = bots.filter { $0.id != bot.id }
                 bots = remaining
                 model.bots = remaining
+                // Если чат удалённого бота открыт под листом — закрываем лист и убираем этот чат
+                // из стека (сервер уже удалил и аккаунт бота, и переписку).
+                let chatOpen = chatIsOpen(with: bot.username)
                 Haptics.success()
                 notify("Бот @\(bot.username) удалён", icon: "trash.fill", color: Sandi.success)
+                if chatOpen {
+                    let m = model
+                    let deletedName = bot.username
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        MainActor.assumeIsolated {
+                            if let last = m.path.last, case .chat(let current, _) = last,
+                               let dm = current.dmUsername,
+                               dm.caseInsensitiveCompare(deletedName) == .orderedSame {
+                                m.pop()
+                            }
+                        }
+                    }
+                }
                 await model.loadBots()
                 bots = model.bots
             } catch let e as APIError {
@@ -2626,11 +2683,11 @@ struct BotCommandsSheet: View {
         let name = cleanUsername
         guard !name.isEmpty else { return }
         let text = raw.hasPrefix("/") ? raw : "/" + raw
-        Haptics.medium()
 
-        // Основной путь: родитель (ChatScreenView) сам отправит команду своим sendText()
-        // и сразу добавит сообщение в ленту. Лист только закрывается.
+        // Основной путь: родитель (ChatScreenView) сам отправит команду своим sendCommand()
+        // (там свой haptic) и сразу добавит сообщение в ленту. Лист только закрывается.
         if let onSend {
+            Haptics.light()
             onSend(text)
             dismiss()
             return
@@ -2642,6 +2699,7 @@ struct BotCommandsSheet: View {
             showToast("Нужно войти в аккаунт Sandi", error: true)
             return
         }
+        Haptics.medium()
         sending = true
         Task { @MainActor in
             do {

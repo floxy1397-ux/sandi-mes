@@ -62,7 +62,6 @@ struct PeerProfileView: View {
     @State private var actionError: String?
     @State private var showLeaveConfirm = false
     @State private var showEditProfile = false
-    @State private var showBotStudio = false
     @State private var showChannelComposer = false
 
     // MARK: - Производные значения
@@ -311,9 +310,6 @@ struct PeerProfileView: View {
         .sheet(isPresented: $showEditProfile) {
             EditProfileView().environmentObject(model)
         }
-        .sheet(isPresented: $showBotStudio) {
-            BotStudioView().environmentObject(model)
-        }
         .sheet(isPresented: $showChannelComposer) {
             channelComposerSheet
         }
@@ -500,7 +496,7 @@ struct PeerProfileView: View {
                     openGift()
                 }
                 PeerActionButton(icon: "slider.horizontal.3", title: "Настроить бота", tint: Sandi.accent2) {
-                    showBotStudio = true
+                    dismissThen { model.rootModal = .botStudio }
                 }
             }
         }

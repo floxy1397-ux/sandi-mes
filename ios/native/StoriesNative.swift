@@ -975,12 +975,6 @@ private struct StoryViewer: View {
         videoLoading = false
     }
 
-    /// Тап по видео/фото: mute для текущего плеера.
-    private func toggleMute() {
-        isMuted.toggle()
-        videoPlayer?.isMuted = isMuted
-    }
-
     // MARK: Удаление своей истории
 
     private func deleteCurrent() {
@@ -1024,7 +1018,11 @@ private struct StoryViewer: View {
         videoError = nil
         progress = 0
         guard !items.isEmpty else { return }
-        if index >= items.count { index = items.count - 1 }
+        guard items.indices.contains(index) else {
+            // Индекс устарел (например, после удаления): чиним и выходим — .task(id:) перезапустится.
+            index = max(0, items.count - 1)
+            return
+        }
         guard let story = current else { return }
         markViewed(story)
         if story.kind == "video" {
@@ -1260,7 +1258,7 @@ private struct StoryAuthorTile: View {
                     plusBadge
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.9))
-                .offset(x: 2, y: 2)
+                .offset(x: -1, y: 1)
                 .accessibilityLabel(Text("Добавить историю"))
             }
         }
@@ -1538,7 +1536,7 @@ struct StoriesView: View {
     // MARK: Body
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             SandiBackground()
 
             ScrollView(showsIndicators: false) {
@@ -1555,15 +1553,15 @@ struct StoriesView: View {
             .refreshable {
                 await load(silent: true)
             }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) { topBar }
-        .overlay(alignment: .top) {
+
             // Корневой ToastOverlay лежит под шторкой, поэтому дублируем тост внутри листа.
+            // ZStack — область контента под шапкой, так что тост появляется сразу под заголовком.
             ToastOverlay(toast: localToast)
                 .padding(.top, 6)
                 .animation(Motion.appear, value: localToast)
                 .allowsHitTesting(false)
         }
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -1745,14 +1743,10 @@ struct StoriesView: View {
                         author: mine,
                         token: model.token,
                         onOpen: { openViewer(mine) },
-                        onAdd: {
-                            Haptics.light()
-                            showAdd = true
-                        }
+                        onAdd: { showAdd = true }
                     )
                 } else {
                     StoryAddTile {
-                        Haptics.light()
                         showAdd = true
                     }
                 }
@@ -1777,7 +1771,7 @@ struct StoriesView: View {
                 .foregroundStyle(Sandi.accent3)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Истории исчезают через 24 часа")
+                Text("Истории исчезают через \(StoryRules.lifetimeHours) часа")
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
                     .foregroundStyle(Sandi.text)
                 Text("Их видят только вы и те, с кем у вас есть переписка.")
@@ -1820,7 +1814,6 @@ struct StoriesView: View {
     private func openViewer(_ author: StoryAuthor) {
         let list = author.items
         guard !list.isEmpty else { return }
-        Haptics.light()
         // Свои — с начала; у друзей — с первой непросмотренной (как в привычных историях).
         let start: Int
         if author.isMine {
@@ -2019,6 +2012,12 @@ struct AddStoryView: View {
         }
         .onChange(of: kind) { _, _ in
             errorText = nil
+        }
+        .onDisappear {
+            // Черновик видео лежит в tmp; после закрытия листа он больше не нужен.
+            // Публикация использует Data, поэтому даже если onDisappear сработает при показе
+            // системного пикера, сам черновик и превью останутся в состоянии.
+            cleanupDraftVideo()
         }
     }
 
@@ -2426,11 +2425,15 @@ struct AddStoryView: View {
         errorText = nil
     }
 
-    private func removeVideo() {
-        Haptics.light()
+    private func cleanupDraftVideo() {
         if let videoURL {
             try? FileManager.default.removeItem(at: videoURL)
         }
+    }
+
+    private func removeVideo() {
+        Haptics.light()
+        cleanupDraftVideo()
         videoData = nil
         videoURL = nil
         videoBytes = 0

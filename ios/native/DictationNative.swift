@@ -113,12 +113,19 @@ struct DictationSheet: View {
         (needsSettings && !didOpenSettings) ? "gearshape.fill" : "arrow.clockwise"
     }
 
-    /// TextEditor пишет только в движок; обратно текст приходит через `apply(_:)`,
-    /// поэтому программные partial-обновления и ручные правки не конфликтуют.
+    /// TextEditor пишет и во View (мгновенно, с обрезкой по лимиту), и в движок — чтобы
+    /// следующий сеанс приклеил partial к уже исправленному тексту. Обратные partial-обновления
+    /// приходят через `apply(_:)`; во время записи поле заблокировано, поэтому они не затирают правки.
     private var editorBinding: Binding<String> {
         Binding(
             get: { transcript },
-            set: { engine.setEditorText($0) }
+            set: { newValue in
+                let clamped = String(newValue.prefix(DictationLimits.maxCharacters))
+                if transcript != clamped {
+                    transcript = clamped
+                }
+                engine.setEditorText(clamped)
+            }
         )
     }
 
@@ -132,10 +139,14 @@ struct DictationSheet: View {
                 if let errorText {
                     errorPanel(errorText)
                 } else {
-                    micSection
-                        .padding(.top, 2)
+                    // Пока пользователь правит текст (клавиатура открыта), прячем микрофон:
+                    // карточка получает больше места, а кнопки внизу остаются над клавиатурой.
+                    if !editorFocused {
+                        micSection
+                            .padding(.top, 2)
+                    }
                     transcriptCard
-                        .padding(.top, 10)
+                        .padding(.top, editorFocused ? 8 : 10)
                 }
                 footer
             }
@@ -563,6 +574,9 @@ private final class DictationEngine {
 
     /// Отменяет всё и отпускает микрофон/аудиосессию. Вызывается при закрытии листа.
     func shutdown() {
+        // Синхронно инвалидируем поколение и отвязываем колбэки: пока Task на главном акторе
+        // не выполнил уборку, «поздние» partial/final/таймауты уже не должны ничего менять.
+        sessionID += 1
         onSnapshot = nil
         onLevel = nil
         Task { @MainActor [weak self] in
@@ -584,12 +598,12 @@ private final class DictationEngine {
             fail(title: "Русский язык недоступен", message: DictationCopy.localeUnsupported, needsSettings: false, haptic: false)
             return
         }
-        if speech == .denied || mic == .denied {
-            fail(title: "Нужно разрешение", message: DictationCopy.permission, needsSettings: true, haptic: false)
-            return
-        }
         if speech == .restricted {
             fail(title: "Распознавание недоступно", message: DictationCopy.restricted, needsSettings: false, haptic: false)
+            return
+        }
+        if speech == .denied || mic == .denied {
+            fail(title: "Нужно разрешение", message: DictationCopy.permission, needsSettings: true, haptic: false)
             return
         }
         guard speech == .authorized && mic == .granted else {
@@ -990,6 +1004,14 @@ private struct DictationMicButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
+    init(isRecording: Bool, isStarting: Bool, isFinalizing: Bool, levels: [CGFloat], action: @escaping () -> Void) {
+        self.isRecording = isRecording
+        self.isStarting = isStarting
+        self.isFinalizing = isFinalizing
+        self.levels = levels
+        self.action = action
+    }
+
     private var isBusy: Bool { isStarting || isFinalizing }
 
     private var title: String {
@@ -1106,6 +1128,10 @@ private struct DictationWaveform: View {
     let levels: [CGFloat]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(levels: [CGFloat]) {
+        self.levels = levels
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 2) {

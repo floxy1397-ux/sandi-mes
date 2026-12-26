@@ -21,7 +21,9 @@ xcrun --sdk iphoneos swiftc \
   -target arm64-apple-ios18.0 \
   -O -swift-version 5 -parse-as-library \
   -module-name Sandi \
-  -framework SwiftUI -framework UIKit -framework WebKit -framework Security -framework AVFoundation \
+  -framework SwiftUI -framework UIKit -framework Security -framework AVFoundation \
+  -framework Speech -framework SceneKit -framework AVKit -framework AudioToolbox \
+  -framework PhotosUI -framework UniformTypeIdentifiers -framework CoreMotion \
   "${SWIFT_FILES[@]}" \
   -o "$APP/Sandi"
 

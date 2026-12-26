@@ -400,10 +400,10 @@ extension AppModel {
 
 // MARK: - Кэш скачанных видео и кружков
 
-/// Скачанные файлы лежат в `tmp/SandiCircleVideoCache/<id>.<ext>`; `NSCache` хранит путь и вытесняет старые
+/// Скачанные файлы лежат в `tmp/SandiNativeVideoCache/<id>.<ext>`; `NSCache` хранит путь и вытесняет старые
 /// записи (файлы на диске перезаписываются при повторной загрузке, ОС чистит tmp сама).
-private enum CircleVideoCache {
-    private static let directoryName = "SandiCircleVideoCache"
+private enum NativeVideoCache {
+    private static let directoryName = "SandiNativeVideoCache"
 
     private static let cache: NSCache<NSString, NSString> = {
         let cache = NSCache<NSString, NSString>()
@@ -433,6 +433,14 @@ private enum CircleVideoCache {
         try data.write(to: url, options: [.atomic])
         cache.setObject(url.path as NSString, forKey: id as NSString, cost: data.count)
         return url
+    }
+
+    /// Удаляет файл из кэша (например, если он не декодируется) — следующий `retry()` скачает заново.
+    static func remove(for id: String) {
+        guard let raw = cache.object(forKey: id as NSString) else { return }
+        let path = raw as String
+        try? FileManager.default.removeItem(atPath: path)
+        cache.removeObject(forKey: id as NSString)
     }
 }
 
@@ -485,7 +493,7 @@ private final class CircleVideoPlayerModel: NSObject, ObservableObject {
     @Published private(set) var isMuted = false
     @Published private(set) var aspectRatio: CGFloat = 0
     /// Готовый плеер (nil — ещё грузим или ошибка). Доступен только для чтения; владеет им модель.
-    private(set) var avPlayer: AVPlayer?
+    @Published private(set) var avPlayer: AVPlayer?
 
     private let mediaID: String
     private let isCircle: Bool
@@ -541,6 +549,12 @@ private final class CircleVideoPlayerModel: NSObject, ObservableObject {
     deinit {
         loadTask?.cancel()
         removeObservers()
+        if let recordingObserver {
+            NotificationCenter.default.removeObserver(recordingObserver)
+        }
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+        }
         if let timeObserver, let avPlayer {
             avPlayer.removeTimeObserver(timeObserver)
         }
@@ -591,15 +605,28 @@ private final class CircleVideoPlayerModel: NSObject, ObservableObject {
     }
 
     /// Скачивание (если нет в кэше) + проверка `isPlayable`, длительности и размера кадра через async API AVFoundation.
+    /// Если закэшированный файл не декодируется, сбрасываем его и качаем заново (чтобы «Повторить» работало).
     private func prepareVideo() async throws -> CirclePreparedVideo {
         let id = mediaID
-        let fileURL: URL
-        if let cached = CircleVideoCache.cachedFile(for: id) {
-            fileURL = cached
-        } else {
-            let data = try await download(id: id)
-            fileURL = try CircleVideoCache.store(data, for: id, fileExtension: fileExtension)
+        if let cached = NativeVideoCache.cachedFile(for: id) {
+            do {
+                return try await inspect(fileURL: cached)
+            } catch {
+                NativeVideoCache.remove(for: id)
+            }
         }
+        let data = try await download(id: id)
+        let fileURL = try NativeVideoCache.store(data, for: id, fileExtension: fileExtension)
+        do {
+            return try await inspect(fileURL: fileURL)
+        } catch {
+            NativeVideoCache.remove(for: id)
+            throw error
+        }
+    }
+
+    /// Проверяет, что локальный файл — playable-видео, и достаёт длительность и соотношение сторон кадра.
+    private func inspect(fileURL: URL) async throws -> CirclePreparedVideo {
         let asset = AVURLAsset(url: fileURL)
         let playable = try await asset.load(.isPlayable)
         guard playable else { throw CircleVideoError.unavailable }
@@ -635,13 +662,14 @@ private final class CircleVideoPlayerModel: NSObject, ObservableObject {
         if let token, !token.isEmpty {
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         }
-        let data: Data
-        let response: URLResponse
+        let result: (Data, URLResponse)
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            result = try await URLSession.shared.data(for: request)
         } catch {
             throw CircleVideoError.unavailable
         }
+        let data = result.0
+        let response = result.1
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else {
             throw CircleVideoError.unavailable
         }
@@ -865,12 +893,16 @@ private final class CirclePlayerLayerView: UIView {
 private struct CirclePlayerView: UIViewRepresentable {
     let player: AVPlayer
     var videoGravity: AVLayerVideoGravity = .resizeAspectFill
+    /// Скругление задаём и на самом `AVPlayerLayer` (masksToBounds), чтобы маска не зависела только от SwiftUI.
+    var cornerRadius: CGFloat = 0
 
     func makeUIView(context: Context) -> CirclePlayerLayerView {
         let view = CirclePlayerLayerView()
         view.backgroundColor = .black
         view.playerLayer.player = player
         view.playerLayer.videoGravity = videoGravity
+        view.playerLayer.cornerRadius = cornerRadius
+        view.playerLayer.masksToBounds = cornerRadius > 0
         return view
     }
 
@@ -879,6 +911,8 @@ private struct CirclePlayerView: UIViewRepresentable {
             uiView.playerLayer.player = player
         }
         uiView.playerLayer.videoGravity = videoGravity
+        uiView.playerLayer.cornerRadius = cornerRadius
+        uiView.playerLayer.masksToBounds = cornerRadius > 0
     }
 }
 
@@ -972,7 +1006,7 @@ struct NativePlayableVideo: View {
     }
 
     private func circlePlayer(_ av: AVPlayer) -> some View {
-        CirclePlayerView(player: av, videoGravity: .resizeAspectFill)
+        CirclePlayerView(player: av, videoGravity: .resizeAspectFill, cornerRadius: 95)
             .frame(width: 190, height: 190)
             .background(Circle().fill(Color.black))
             .clipShape(Circle())
@@ -987,6 +1021,12 @@ struct NativePlayableVideo: View {
             .accessibilityLabel("Кружок, \(CircleNativeMedia.clock(totalDuration))")
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(model.isPlaying ? "Нажмите, чтобы поставить на паузу" : "Нажмите, чтобы воспроизвести")
+            .overlay {
+                // Кружок на паузе (тап, уход в фон, старт другого медиа) — показываем play по центру.
+                if !model.isPlaying {
+                    playBadge
+                }
+            }
             .overlay(alignment: .bottom) {
                 circleBottomBar.padding(.bottom, 11)
             }
@@ -1023,7 +1063,7 @@ struct NativePlayableVideo: View {
                 .trim(from: 0, to: CGFloat(min(1, max(0, model.progress))))
                 .stroke(Color.white.opacity(0.92), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .linear(duration: 0.1), value: model.progress)
+                .animation(reduceMotion ? nil : Animation.linear(duration: 0.1), value: model.progress)
         }
         .frame(width: 198, height: 198)
         .allowsHitTesting(false)
@@ -1072,7 +1112,7 @@ struct NativePlayableVideo: View {
     }
 
     private func videoPlayer(_ av: AVPlayer) -> some View {
-        CirclePlayerView(player: av, videoGravity: .resizeAspect)
+        CirclePlayerView(player: av, videoGravity: .resizeAspect, cornerRadius: 16)
             .frame(width: 230, height: videoHeight)
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -1325,7 +1365,11 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
             }
 
             session.beginConfiguration()
-            session.sessionPreset = .medium
+            // .medium (480×360) — чтобы 60-секундный кружок гарантированно уложился в серверные 25 МБ
+            // (веб пишет 480×480 при ~900 кбит/с; .high на iPhone легко даёт больше 25 МБ за минуту).
+            if session.canSetSessionPreset(.medium) {
+                session.sessionPreset = .medium
+            }
             for input in session.inputs {
                 session.removeInput(input)
             }
@@ -1436,7 +1480,13 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
         let captureSession = self.session
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            guard !self.cancelled, captureSession.isRunning, !output.isRecording, output.connection(with: .video) != nil else {
+            let videoConnection = output.connection(with: .video)
+            guard !self.cancelled,
+                  captureSession.isRunning,
+                  !output.isRecording,
+                  let videoConnection,
+                  videoConnection.isActive,
+                  videoConnection.isEnabled else {
                 DispatchQueue.main.async { [weak self] in
                     self?.handleStartFailure(url: url)
                 }
@@ -1566,15 +1616,28 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
         stopTimer()
         isStopping = false
         didStartRecording = false
+        // Запись могла остановиться сама (лимит 60 с или прерывание) без stopAndSend(): переводим в `.finishing`,
+        // чтобы таймер/тик не продолжили «дописывать» состояние после финализации.
+        if phase == .recording {
+            phase = .finishing
+        }
 
         // Ошибка с флагом AVErrorRecordingSuccessfullyFinishedKey = true (например, лимит 60 с) — файл валиден.
         let nsError = error as NSError?
         let finishedFlag = (nsError?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) ?? false
         let hitMaxDuration = nsError?.code == AVError.Code.maximumDurationReached.rawValue
-        let succeeded = error == nil || finishedFlag || hitMaxDuration
+        // Прерывание (звонок/фон): файл финализируется; если он не пустой — отправим то, что успели записать.
+        let interrupted = nsError?.code == AVError.Code.sessionWasInterrupted.rawValue
+        let succeeded = error == nil || finishedFlag || hitMaxDuration || interrupted
 
         let pendingURL = recordingURL
-        if cancelled || handedOff {
+        if handedOff {
+            // Файл уже передан родителю (повторный/запоздавший колбэк) — не трогаем его.
+            recordingURL = nil
+            return
+        }
+        if cancelled {
+            // Лист отменён/закрыт, пока запись финализировалась: удаляем всё, что успело записаться.
             if let pendingURL { try? FileManager.default.removeItem(at: pendingURL) }
             try? FileManager.default.removeItem(at: outputURL)
             recordingURL = nil
@@ -1587,7 +1650,8 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
         }
         recordingURL = nil
 
-        let measured = pendingStopElapsed > 0 ? pendingStopElapsed : elapsed
+        let automaticElapsed = hitMaxDuration ? max(elapsed, Double(CircleNativeLimits.maxCircleSeconds)) : elapsed
+        let measured = pendingStopElapsed > 0 ? pendingStopElapsed : automaticElapsed
         let exists = FileManager.default.fileExists(atPath: outputURL.path)
         let size = ((try? FileManager.default.attributesOfItem(atPath: outputURL.path))?[.size] as? NSNumber)?.intValue ?? 0
 
@@ -1637,9 +1701,13 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
         try? FileManager.default.removeItem(at: url)
         pendingStopElapsed = 0
         elapsed = 0
-        phase = .ready
-        hint = "Не удалось начать запись. Попробуйте ещё раз."
-        Haptics.error()
+        if session.isRunning {
+            phase = .ready
+            hint = "Не удалось начать запись. Попробуйте ещё раз."
+            Haptics.error()
+        } else {
+            fail("Не удалось записать кружок. Попробуйте ещё раз.")
+        }
     }
 
     private func handleEmptyStop() {
@@ -1716,7 +1784,7 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
 // MARK: - Превью камеры (private)
 
 /// UIView с backing layer `AVCaptureVideoPreviewLayer`: портретная ориентация и зеркалирование фронтальной камеры.
-private final class CircleCameraPreviewView: UIView {
+private final class CirclePreviewLayerView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 
     var previewLayer: AVCaptureVideoPreviewLayer {
@@ -1742,12 +1810,12 @@ private final class CircleCameraPreviewView: UIView {
     }
 }
 
-private struct CircleCameraPreview: UIViewRepresentable {
+private struct CirclePreviewView: UIViewRepresentable {
     let session: AVCaptureSession
     let mirrored: Bool
 
-    func makeUIView(context: Context) -> CircleCameraPreviewView {
-        let view = CircleCameraPreviewView()
+    func makeUIView(context: Context) -> CirclePreviewLayerView {
+        let view = CirclePreviewLayerView()
         view.backgroundColor = .black
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
@@ -1756,7 +1824,7 @@ private struct CircleCameraPreview: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: CircleCameraPreviewView, context: Context) {
+    func updateUIView(_ uiView: CirclePreviewLayerView, context: Context) {
         if uiView.previewLayer.session !== session {
             uiView.previewLayer.session = session
         }
@@ -1780,9 +1848,14 @@ struct CircleRecorderSheet: View {
 
     var onSend: (URL, Int) -> Void
 
-    @StateObject private var controller = CircleRecorderController()
+    @StateObject private var controller: CircleRecorderController
     @State private var handedOff = false
     @State private var pulse = false
+
+    init(onSend: @escaping (URL, Int) -> Void) {
+        self.onSend = onSend
+        _controller = StateObject(wrappedValue: CircleRecorderController())
+    }
 
     private var phase: CircleRecorderPhase { controller.phase }
     private var isPreparing: Bool { phase == .preparing }
@@ -1896,7 +1969,7 @@ struct CircleRecorderSheet: View {
     private func previewContent(size: CGFloat) -> some View {
         ZStack {
             Circle().fill(Color.black)
-            CircleCameraPreview(session: controller.session, mirrored: controller.cameraPosition == .front)
+            CirclePreviewView(session: controller.session, mirrored: controller.cameraPosition == .front)
                 .frame(width: size, height: size)
                 .clipShape(Circle())
             if isPreparing {

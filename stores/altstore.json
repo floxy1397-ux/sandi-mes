@@ -58,6 +58,15 @@
       ],
       "versions": [
         {
+          "version": "2.8.0",
+          "buildVersion": "13",
+          "date": "26.12.2026",
+          "localizedDescription": "Полностью без веб-режима: нативные звонки (аудио/видео), кружки и видео, истории, редактор ботов, каналы (посты/реакции/комментарии), 3D-просмотр подарков, набор голосом; всё из 2.7.0 (фото/файлы/голосовые/стикеры, настройки, контакты, новый чат, группы/каналы, ИИ, уведомления, профиль, промокоды, снег).",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.8.0-ios/Sandi.ipa",
+          "size": 48121225,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.7.0",
           "buildVersion": "12",
           "date": "2026-12-26",
@@ -110,10 +119,21 @@
           "NSCameraUsageDescription": "Sandi нужна камера для видеозвонков и кружков.",
           "NSPhotoLibraryUsageDescription": "Sandi нужен доступ к фото, чтобы поставить фото на аватарку."
         }
-      }
+      },
+      "version": "2.8.0",
+      "versionDate": "26.12.2026"
     }
   ],
   "news": [
+    {
+      "identifier": "sandi-ios-2-8-0",
+      "date": "26.12.2026",
+      "title": "Sandi 2.8.0 для iPhone — полностью без веб-режима",
+      "caption": "Веб-режим удалён: звонки, кружки, истории, боты, каналы, 3D и набор голосом — нативно. Ни одна функция больше не открывает веб-версию.",
+      "tintColor": "#5B6CFF",
+      "image": "",
+      "url": "https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.8.0-ios"
+    },
     {
       "title": "Sandi 2.7.0 для iPhone — нативные вложения, настройки и общение",
       "identifier": "sandi-ios-2-7-0",

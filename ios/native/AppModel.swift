@@ -321,7 +321,7 @@ final class AppModel: ObservableObject {
         if !myName.isEmpty && !out.contains(where: { $0.id == "dm:" + myName }) {
             var prev = "Заметки и сохранённое"
             var tm = nowISO()
-            if let token, let rows: [MsgItem] = try? await API.request("GET", "/messages/" + API.pathEncoded(myName), token: token), let last = rows.last {
+            if let rows: [MsgItem] = try? await API.request("GET", "/messages/" + API.pathEncoded(myName), token: token), let last = rows.last {
                 prev = previewText(kind: last.kind, text: last.text)
                 tm = last.sentAt
             }

@@ -1,7 +1,7 @@
 {
   "name": "Sandi",
   "subtitle": "Мессенджер с ИИ-помощником",
-  "description": "Бесплатный мессенджер Sandi для iPhone и iPad: чаты, группы и каналы, ИИ-помощник, ИИ-боты, звонки, истории, подарки и оформление под себя. Приложение-оболочка открывает актуальную версию Sandi с сервера. Установка через AltStore/SideStore бесплатна — приложение подписывается вашим Apple ID (без Apple Developer Program). Ограничения бесплатной подписи: 7 дней, до 3 приложений.",
+  "description": "Бесплатный мессенджер Sandi для iPhone и iPad. Нативное приложение (SwiftUI): Liquid Glass на iOS 26/27, анимации как в Telegram, чаты, группы, каналы, подарки, ИИ-боты и профиль. Установка через AltStore/SideStore бесплатна — приложение подписывается вашим Apple ID (без Apple Developer Program). Ограничения бесплатной подписи: 7 дней, до 3 приложений.",
   "iconURL": "https://floxy1397-ux.github.io/sandi-mes/stores/icon-512.png",
   "website": "https://floxy1397-ux.github.io/sandi-mes/",
   "tintColor": "#3F48CC",
@@ -14,26 +14,63 @@
       "name": "Sandi",
       "bundleIdentifier": "app.sandi.messenger",
       "developerName": "Sayzz",
-      "subtitle": "Мессенджер с ИИ-помощником",
-      "localizedDescription": "Sandi — бесплатный мессенджер с ИИ-помощником. Внутри: личные чаты, группы, каналы и истории; ИИ-боты, которых можно создать одним описанием (ИИ придумает имя, команды и характер); аудио- и видеозвонки, голосовые сообщения и кружки; подарки и scoins; тёмная и светлая темы, 40 акцентных цветов с автоконтрастом, стекло и снег.\n\nЭто приложение-оболочка для iPhone и iPad: оно открывает актуальную версию Sandi с сервера, поэтому новые функции появляются сразу. Для входа нужен аккаунт Sandi (бесплатная регистрация по почте).\n\nУстановка через AltStore/SideStore бесплатна: приложение подписывается вашим Apple ID. Бесплатная подпись действует 7 дней и обновляется через AltStore/SideStore; одновременно можно держать до 3 приложений. Нужен iOS 17.4+ для AltStore Classic или iOS 15+ для SideStore.\n\nПравила: https://floxy1397-ux.github.io/sandi-mes/terms.html\nКонфиденциальность: https://floxy1397-ux.github.io/sandi-mes/privacy.html",
+      "subtitle": "Мессенджер с ИИ-помощником · нативный",
+      "localizedDescription": "Sandi — бесплатный мессенджер с ИИ-помощником. Теперь для iPhone и iPad это настоящее нативное приложение на SwiftUI, а не веб-оболочка.\n\nЧто нового в 2.6.0:\n• Liquid Glass — официальное «жидкое стекло» iOS 26/27: плавающий стеклянный таб-бар, стеклянные кнопки, шапки, карточки и шторки\n• Анимации как в Telegram: пружинные переходы, масштабирование карточки чата (zoom), плавные появления сообщений, «улетающая» отправка, стеклянная линза вкладок, тактильная отдача\n• Нативные экраны: чаты (личные, группы, каналы), переписка, отправка текста, подарки (208 подарков, 20 фонов, 14 стилей), «Мои подарки» и смена стиля/фона, ИИ-боты, профиль\n• Вход по паролю или по коду на почту, «Избранное», поиск по чатам, витрина подарков\n• Звонки, истории, фото/видео/голосовые, 3D-просмотр подарков, создание ботов и редкие настройки открываются в веб-режиме прямо внутри приложения — тот же аккаунт\n\nУстановка через AltStore/SideStore бесплатна: приложение подписывается вашим Apple ID. Бесплатная подпись действует 7 дней и обновляется через AltStore/SideStore; одновременно можно держать до 3 приложений. Нужен iPhone/iPad с iOS 18 и новее (Liquid Glass — на iOS 26/27; на iOS 18–25 — аккуратный стеклянный fallback).\n\nПравила: https://floxy1397-ux.github.io/sandi-mes/terms.html\nКонфиденциальность: https://floxy1397-ux.github.io/sandi-mes/privacy.html",
       "iconURL": "https://floxy1397-ux.github.io/sandi-mes/stores/icon-512.png",
       "tintColor": "#3F48CC",
       "category": "social",
       "screenshots": [
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-1-chats.png", "width": 1170, "height": 2532 },
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-3-bot-chat.png", "width": 1170, "height": 2532 },
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-2-bots.png", "width": 1170, "height": 2532 },
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-4-commands.png", "width": 1170, "height": 2532 },
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-5-gifts.png", "width": 1170, "height": 2532 },
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-6-colors.png", "width": 1170, "height": 2532 },
-        { "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-7-red.png", "width": 1170, "height": 2532 }
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-1-chats.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-3-bot-chat.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-2-bots.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-4-commands.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-5-gifts.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-6-colors.png",
+          "width": 1170,
+          "height": 2532
+        },
+        {
+          "imageURL": "https://floxy1397-ux.github.io/sandi-mes/stores/shot-7-red.png",
+          "width": 1170,
+          "height": 2532
+        }
       ],
       "versions": [
+        {
+          "version": "2.6.0",
+          "buildVersion": "9",
+          "date": "2026-12-26",
+          "localizedDescription": "Нативное приложение для iPhone и iPad: Liquid Glass (iOS 26/27), анимации как в Telegram, нативные чаты, группы и каналы, подарки с фонами и стилями, ИИ-боты и профиль. Звонки, истории, вложения, 3D-подарки и создание ботов — в веб-режиме внутри приложения. Бесплатная установка через AltStore/SideStore/Sideloadly (7 дней на подпись).",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.6.0-ios/Sandi.ipa",
+          "size": 45372399,
+          "minOSVersion": "18.0"
+        },
         {
           "version": "2.1.6",
           "buildVersion": "8",
           "date": "2026-12-06",
-          "localizedDescription": "Первый релиз Sandi для iPhone и iPad: чаты, группы, каналы, истории, ИИ-помощник, ИИ-боты, звонки, подарки и оформление. Оболочка загружает актуальную версию Sandi с сервера (сейчас 2.3.1).",
+          "localizedDescription": "Первая версия Sandi для iPhone и iPad: веб-оболочка, которая загружает актуальную версию Sandi с сервера (2.5.1).",
           "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.5.1/Sandi.ipa",
           "size": 158514,
           "minOSVersion": "14.0"
@@ -51,12 +88,12 @@
   ],
   "news": [
     {
-      "title": "Sandi для iPhone и iPad",
-      "identifier": "sandi-ios-2-1-6",
-      "caption": "Мессенджер с ИИ-помощником теперь можно установить через AltStore/SideStore — бесплатно и без Apple Developer Program.",
-      "date": "2026-12-25",
-      "tintColor": "#3F48CC",
-      "notify": false,
+      "title": "Sandi 2.6.0 для iPhone — нативное приложение",
+      "identifier": "sandi-ios-2-6-0",
+      "caption": "Liquid Glass на iOS 26/27, анимации как в Telegram, нативные чаты, подарки, боты и профиль. Установка через AltStore/SideStore — бесплатно.",
+      "date": "2026-12-26",
+      "tintColor": "#5B6CFF",
+      "notify": true,
       "url": "https://floxy1397-ux.github.io/sandi-mes/stores.html",
       "appID": "app.sandi.messenger"
     }

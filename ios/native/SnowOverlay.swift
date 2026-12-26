@@ -93,7 +93,7 @@ private struct SnowParticle {
 
 private enum SnowField {
     /// 60–90 снежинок на экран: примерно 4200 pt² на снежинку, но не меньше 60 и не больше 90.
-    /// Для iPhone 390×844 это ~79, для iPhone SE — 60, для iPad — 90.
+    /// Для iPhone 390×844 это ~78, для iPhone SE — 60, для iPad — 90.
     static func count(width: Double, height: Double) -> Int {
         let byArea = Int(width * height / 4200.0)
         return max(60, min(90, byArea))

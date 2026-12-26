@@ -117,6 +117,15 @@ struct PeerProfileView: View {
         return "content"
     }
 
+    /// Ключ чата этого же собеседника/канала/группы в `AppModel.path`.
+    private var targetChatKey: String {
+        switch target {
+        case .user(let username, _): return "dm:" + username
+        case .channel(let id, _): return "c:" + String(id)
+        case .group(let id, _): return "g:" + String(id)
+        }
+    }
+
     // MARK: - Пользователь / бот: производные
 
     private var resolvedUserTitle: String {
@@ -1206,6 +1215,9 @@ struct PeerProfileView: View {
             dismiss()
             model.showToast(successMessage, icon: "rectangle.portrait.and.arrow.right", color: Sandi.success)
             Task { await model.refreshChats() }
+            // Если лист открыт из самого канала/группы — после выхода закрываем и этот чат
+            // (как в веб-версии: closeChat()), иначе останется экран уже недоступного чата.
+            popTargetChatIfNeeded(after: 0.4)
         } catch let e as APIError {
             Haptics.error()
             actionError = e.message
@@ -1268,6 +1280,19 @@ struct PeerProfileView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             MainActor.assumeIsolated {
                 action()
+            }
+        }
+    }
+
+    /// Если лист открыт из чата этого же канала/группы, после выхода убираем и сам чат.
+    /// Из списка чатов (`path` пуст) ничего не делаем.
+    private func popTargetChatIfNeeded(after delay: Double) {
+        let m = model
+        let key = targetChatKey
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            MainActor.assumeIsolated {
+                guard let last = m.path.last, case .chat(let current, _) = last, current.key == key else { return }
+                m.pop()
             }
         }
     }

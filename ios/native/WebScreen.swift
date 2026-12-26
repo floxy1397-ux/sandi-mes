@@ -441,6 +441,7 @@ private struct SandiWebView: UIViewRepresentable {
 
         // MARK: WKUIDelegate — выбор файлов (фото/видео/файл) для вложений, аватарки, историй, обоев
 
+        @available(iOS 18.4, *)
         func webView(
             _ webView: WKWebView,
             runOpenPanelWith parameters: WKOpenPanelParameters,

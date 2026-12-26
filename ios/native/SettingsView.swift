@@ -136,7 +136,7 @@ struct SettingsView: View {
     // MARK: - Настройки (нативно)
 
     private var nativeSection: some View {
-        SettingsSection(title: "Настройки", subtitle: "нативно") {
+        SettingsSection(title: "Основное", subtitle: "нативно") {
             VStack(spacing: 10) {
                 VStack(spacing: 0) {
                     SettingsToggleRow(
@@ -279,7 +279,7 @@ struct SettingsView: View {
             VStack(spacing: 9) {
                 SettingsInfoRow(title: "Версия", value: "\(SandiConfig.appVersion) (\(SandiConfig.appBuild))")
                 SettingsInfoRow(title: "Сборка", value: "Xcode 27.1 / iOS 27.1")
-                SettingsInfoRow(title: "Приложение", value: "нативное приложение + веб-режим")
+                SettingsInfoRow(title: "Режим", value: "нативное приложение + веб-режим")
                 SettingsInfoRow(title: "Сервер", value: serverHost)
             }
         }
@@ -346,9 +346,11 @@ struct SettingsView: View {
 
     // MARK: - Данные строк «старых функций»
 
-    /// Прямые JS-функции веб-приложения (см. docs/IOS-FEATURE-PARITY.md, §7 и §12):
-    /// `openProfile()`, `showBlockedList()` открывают нужный экран сразу, тогда как
-    /// `openSettings({page:true})` показывает только общую страницу настроек.
+    /// Команды — по списку из задачи. Для профиля, блокировок и удаления аккаунта
+    /// используется `openSettings({ page: true })`: на странице настроек есть пункты
+    /// «Профиль и подарки» и «Заблокированные» (подсказка — в подзаголовке строки).
+    /// В веб-приложении есть и прямые функции `openProfile()` / `showBlockedList()`
+    /// (docs/IOS-FEATURE-PARITY.md, §7 и §12) — при желании их можно подставить сюда.
     private static let communicationItems: [SettingsWebItem] = [
         SettingsWebItem(
             id: "new-chat",
@@ -385,10 +387,18 @@ struct SettingsView: View {
         SettingsWebItem(
             id: "online",
             icon: "circle.dashed",
-            title: "Истории и контакты (кто онлайн)",
-            subtitle: "Кто сейчас онлайн и истории друзей",
+            title: "Контакты (кто онлайн)",
+            subtitle: "Кто из ваших чатов сейчас в сети",
             js: "document.querySelector('#storiesBtn')?.click()",
             tint: Sandi.success
+        ),
+        SettingsWebItem(
+            id: "stories",
+            icon: "play.circle.fill",
+            title: "Истории",
+            subtitle: "Смотреть истории; если пусто — добавить свою",
+            js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()",
+            tint: Sandi.accent2
         ),
         SettingsWebItem(
             id: "add-story",
@@ -453,24 +463,24 @@ struct SettingsView: View {
             id: "web-profile",
             icon: "person.crop.circle.fill",
             title: "Мой профиль в веб-версии",
-            subtitle: "Аватар, юзернейм, пароль, подарки и scoins",
-            js: "openProfile()",
+            subtitle: "В настройках → «Профиль и подарки»: аватар, юзернейм, пароль",
+            js: "openSettings({ page: true })",
             tint: Sandi.accent3
         ),
         SettingsWebItem(
             id: "blocked",
             icon: "hand.raised.fill",
             title: "Блокировки",
-            subtitle: "Заблокированные пользователи и разблокировка",
-            js: "showBlockedList()",
+            subtitle: "В настройках → «Заблокированные»: список и разблокировка",
+            js: "openSettings({ page: true })",
             tint: Sandi.accent2
         ),
         SettingsWebItem(
             id: "delete-account",
             icon: "trash.fill",
             title: "Удаление аккаунта",
-            subtitle: "Профиль веб-версии → «Удалить аккаунт» (необратимо)",
-            js: "openProfile()",
+            subtitle: "Настройки → «Профиль и подарки» → «Удалить аккаунт» (необратимо)",
+            js: "openSettings({ page: true })",
             tint: Sandi.danger,
             isDestructive: true
         )
@@ -479,7 +489,8 @@ struct SettingsView: View {
     // MARK: - Действия
 
     /// Полный режим: `RootView` сам переключается на веб-приложение Sandi, как в старой IPA.
-    /// Сначала закрываем шторку, чтобы смена корня не оборвала презентацию.
+    /// `fullMode = true` ставим сразу (тумблер остаётся включённым), а шторку закрываем
+    /// чуть позже — на случай, если SwiftUI не успеет снять её сам при смене корня.
     private var fullModeBinding: Binding<Bool> {
         Binding(
             get: { fullMode },
@@ -558,9 +569,9 @@ private struct SettingsSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title.uppercased())
+                    .tracking(0.6)
                     .font(.system(size: 11.5, weight: .heavy, design: .rounded))
                     .foregroundStyle(Sandi.faint)
-                    .tracking(0.6)
                 Spacer(minLength: 6)
                 if let subtitle {
                     Text(subtitle)
@@ -879,11 +890,15 @@ private struct SettingsPromoCard: View {
     }
 
     /// При вводе нового кода убираем прошлый результат (успех или ошибку).
+    /// Если SwiftUI повторно пришлёт то же значение (например, после очистки поля
+    /// программно), результат не трогаем.
     private var codeBinding: Binding<String> {
         Binding(
             get: { code },
             set: { newValue in
+                let changed = newValue != code
                 code = newValue
+                guard changed else { return }
                 if errorText != nil { errorText = nil }
                 if successText != nil { successText = nil }
             }

@@ -1,8 +1,20 @@
 # Sandi для iPhone — нативное приложение 2.6.0 (Liquid Glass + анимации Telegram)
 
-**Статус:** собрано и опубликовано 26.12.2026. IPA: GitHub Release [`v2.6.0-ios`](https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.6.0-ios). AltStore-источник: `https://floxy1397-ux.github.io/sandi-mes/stores/altstore.json`.
+**Статус:** собрано и опубликовано 26.12.2026. Актуальная версия — **2.6.1 (build 10)**: GitHub Release [`v2.6.1-ios`](https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.6.1-ios); релиз 2.6.0 — [`v2.6.0-ios`](https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.6.0-ios). AltStore-источник: `https://floxy1397-ux.github.io/sandi-mes/stores/altstore.json`.
 **Платформа:** iOS 18.0+ (Liquid Glass — на iOS 26/27; на iOS 18–25 — стеклянный fallback). Сборка: Xcode 27.1 (27A9275), iOS SDK 27.1, GitHub Actions (раннер `xcode-27`); также компилируется на `macos-26`/Xcode 26.6.
 **Бесплатно:** без Apple Developer Program ($99), без App Store. Установка через AltStore/SideStore или Sideloadly с обычным Apple ID (подпись 7 дней, до 3 приложений; продлевается в AltStore).
+
+---
+
+## 0. 2.6.1 — фикс таб-бара (26.12.2026, build 10)
+
+**Симптом (2.6.0):** на первом запуске стеклянный таб-бар растягивался на весь экран: выбранная вкладка (синяя «линза») и стеклянная капсула занимали почти всю высоту, размывали список чатов, а иконки вкладок оказывались посередине экрана (скриншот владельца).
+
+**Причина:** в `GlassTabBar` `Capsule` выбранной вкладки лежал внутри `ZStack`, у которого высоту задавала только `VStack` (`.frame(height: 50)`). `HStack`/`Button` в `ZStack(alignment: .bottom)` получали предложенную высоту во весь экран, `Shape` (`Capsule`) принимает любую предложенную высоту → `ZStack` вырастал до полного экрана, вместе с ним `HStack`, стеклянная капсула и `matchedGeometryEffect`-линза.
+
+**Фикс:** у `ZStack` кнопки вкладки теперь явно заданы `.frame(maxWidth: .infinity)` и `.frame(height: 50)` (капсула и линза получают ровно 50 pt), плюс комментарий в коде. Проверено сборкой 2.6.1 (Xcode 27.1 / iOS SDK 27.1, 208 подарков, IPA 45 374 117 б, SHA-256 `7FC5E44D…0E39FE`). На устройстве проверяет владелец.
+
+**Публикация 2.6.1:** релиз `v2.6.1-ios` (id 498473248, ассет 946764473); AltStore — версия 2.6.1 (build 10, size 45 374 117), в источнике также 2.6.0 и 2.1.6; сайт/`stores.html`/`stores/altstore.json` и `release/public/Sandi.ipa` обновлены (Netlify + Pages `186562646e`); канал — пост **#47** (закреплён; #46 оставлен).
 
 ---
 
@@ -21,6 +33,8 @@
 ---
 
 ## 2. Установка (владельцу — на iPhone с iOS 27)
+
+> Актуально: **2.6.1 (build 10)**. В AltStore: Sources → обновить источник → My Apps → Sandi → **Update**. Либо переустановить `Sandi.ipa` из релиза `v2.6.1-ios` через Sideloadly/AltServer.
 
 ### Вариант А: AltStore / SideStore (удобнее, обновления в один тап)
 

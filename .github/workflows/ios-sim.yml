@@ -27,7 +27,7 @@ on:
 
 jobs:
   sim:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +74,7 @@ jobs:
           set -uo pipefail
           [ -n "${QA_TOKEN:-}" ] && echo "::add-mask::$QA_TOKEN"
           mkdir -p screens
-          UDID="$(xcrun simctl list devices available | grep -E 'iPhone (17|16|15)' | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
+          UDID="$(xcrun simctl list devices available | grep -E 'iPhone' | grep -v 'unavailable' | head -1 | grep -oE '[0-9A-F-]{36}' || true)"
           if [ -z "$UDID" ]; then
             echo "Нет iPhone-симулятора"; xcrun simctl list devices available; exit 1
           fi

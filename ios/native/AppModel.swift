@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import AudioToolbox
 
 enum AppTab: Hashable {
@@ -52,8 +53,22 @@ final class AppModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var chatPollTask: Task<Void, Never>?
 
+    // MARK: Фоновые уведомления (см. BackgroundRuntimeNative.swift)
+
+    /// Источник последнего уведомления по чату: чтобы фоновый опрос `/alerts/wait`
+    /// и поллинг списка чатов не дублировали друг друга.
+    enum NoticeSource {
+        case chatPoll
+        case alertPoll
+        case other
+    }
+
+    private var noticeSourceByKey: [String: (date: Date, source: NoticeSource)] = [:]
+
     init() {
         self.token = Keychain.load()
+        // Делегат уведомлений ставим как можно раньше — чтобы тап по уведомлению при холодном старте не потерялся.
+        NotificationRuntime.shared.configure()
         #if targetEnvironment(simulator)
         // QA-хуки только для симулятора (в устройстве не компилируются): авто-вход и стартовый экран.
         let qa = ProcessInfo.processInfo.environment
@@ -172,7 +187,10 @@ final class AppModel: ObservableObject {
     // MARK: - Авторизация
 
     func bootstrap() async {
+        NotificationRuntime.shared.configure()
         guard let t = token, !t.isEmpty else {
+            stopBackgroundServices()
+            BackgroundKeepAlive.shared.stop()
             CallCenter.shared.configure(token: nil, myUsername: nil)
             bootstrapped = true
             return
@@ -184,6 +202,8 @@ final class AppModel: ObservableObject {
             await loadAll()
         } catch let e as APIError {
             if e.status == 401 {
+                stopBackgroundServices()
+                BackgroundKeepAlive.shared.stop()
                 token = nil
                 me = nil
                 Keychain.clear()
@@ -286,6 +306,11 @@ final class AppModel: ObservableObject {
 
     func logout() {
         let t = token
+        stopBackgroundServices()
+        BackgroundKeepAlive.shared.stop()
+        NotificationRuntime.shared.clearBadge()
+        NotificationRuntime.shared.clearPendingRoute()
+        noticeSourceByKey.removeAll()
         CallCenter.shared.disconnect()
         token = nil
         me = nil
@@ -306,6 +331,38 @@ final class AppModel: ObservableObject {
         await refreshChats()
         await loadCoins()
         await loadMyGifts()
+        // После входа/загрузки данных запускаем фоновую доставку: /alerts/wait + опрос пропущенных /calls.
+        startBackgroundServices()
+    }
+
+    // MARK: - Фоновые сервисы (уведомления и пропущенные звонки)
+
+    /// Запуск long-poll `/alerts/wait` и опроса `/calls`. Безопасно вызывать повторно.
+    /// Требует token + username; при свёрнутом приложении дополнительно поднимает keep-alive.
+    func startBackgroundServices() {
+        guard token != nil, let username = me?.username, !username.isEmpty else { return }
+        NotificationRuntime.shared.configure()
+        BackgroundAlertPoller.shared.start(model: self)
+        // Если вход/загрузка завершились, когда приложение уже в фоне, — сразу держим процесс живым.
+        if UIApplication.shared.applicationState != .active {
+            BackgroundKeepAlive.shared.start()
+        }
+    }
+
+    /// Остановка фоновых опросов (выход из аккаунта, 401).
+    func stopBackgroundServices() {
+        BackgroundAlertPoller.shared.stop()
+    }
+
+    /// Возврат приложения в активное состояние: сбрасываем бейдж и немедленно опрашиваем
+    /// `/alerts/wait` и `/calls`, не дожидаясь long-poll/15-секундного таймера.
+    func onAppForeground() async {
+        NotificationRuntime.shared.clearBadge()
+        guard token != nil, let username = me?.username, !username.isEmpty else { return }
+        if !BackgroundAlertPoller.shared.isRunning {
+            startBackgroundServices()
+        }
+        BackgroundAlertPoller.shared.pollNow()
     }
 
     // MARK: - Бейджи (владелец/администраторы)
@@ -486,7 +543,9 @@ final class AppModel: ObservableObject {
             for e in sorted {
                 let prev = oldUnread[e.id] ?? 0
                 if e.unread > prev && e.id != openKey {
-                    addNotice(e.title, e.preview, target: e.target, date: Fmt.date(e.time) ?? Date())
+                    // По этому чату уже показал уведомление фоновый опрос `/alerts/wait` — не дублируем.
+                    if wasChatNoticedByAlert(e.id) { continue }
+                    addNotice(e.title, e.preview, target: e.target, date: Fmt.date(e.time) ?? Date(), source: .chatPoll)
                     fresh = true
                 }
             }
@@ -684,12 +743,31 @@ final class AppModel: ObservableObject {
 
     // MARK: - Уведомления в приложении
 
-    func addNotice(_ title: String, _ text: String, target: ChatTarget?, date: Date = Date()) {
+    func addNotice(_ title: String, _ text: String, target: ChatTarget?, date: Date = Date(), source: NoticeSource = .other) {
         let preview = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !preview.isEmpty else { return }
         if notices.contains(where: { $0.title == title && $0.text == preview && abs($0.date.timeIntervalSince(date)) < 8 }) { return }
         notices.insert(InAppNotice(title: title, text: preview, date: date, target: target), at: 0)
         if notices.count > 120 { notices.removeLast(notices.count - 120) }
+        // Запоминаем, какой источник показал уведомление по чату (для дедупликации с поллингом списка).
+        if let target {
+            noticeSourceByKey[target.key] = (date, source)
+            if noticeSourceByKey.count > 200 {
+                let cutoff = Date().addingTimeInterval(-90)
+                noticeSourceByKey = noticeSourceByKey.filter { $0.value.date > cutoff }
+            }
+        }
+    }
+
+    /// Уведомление по чату уже показал фоновый опрос `/alerts/wait` — поллингу списка не нужно дублировать.
+    func wasChatNoticedByAlert(_ key: String) -> Bool {
+        noticeSourceByKey[key]?.source == .alertPoll
+    }
+
+    /// Уведомление по чату только что показал поллинг списка (`refreshChats`) — фоновому опросу не нужно дублировать.
+    func wasChatNoticedByChatPoll(_ key: String, within seconds: TimeInterval = 10) -> Bool {
+        guard let mark = noticeSourceByKey[key], mark.source == .chatPoll else { return false }
+        return abs(Date().timeIntervalSince(mark.date)) < seconds
     }
 
     func clearNotices() {

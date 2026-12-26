@@ -6,6 +6,7 @@ import UIKit
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage("sandi.snow") private var snowOn = true
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -30,7 +31,70 @@ struct RootView: View {
                 .environmentObject(model)
         }
         .task {
+            // Делегат уведомлений, запрос разрешения (один раз) и маршрут тапа, если приложение
+            // запустили нажатием на уведомление (холодный старт).
+            NotificationRuntime.shared.configure()
+            let appModel = model
+            NotificationRuntime.shared.onOpen = { [weak appModel] route in
+                guard let appModel else { return }
+                NotificationRuntime.shared.clearPendingRoute()
+                RootView.apply(route, to: appModel)
+            }
             if !model.bootstrapped { await model.bootstrap() }
+            handlePendingRoute()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                // В фоне список чатов не опрашиваем: уведомления ведёт /alerts/wait + локальные пуши,
+                // а тихий WAV не даёт iOS усыпить процесс (WS звонков и long-poll продолжают жить).
+                model.stopChatPolling()
+                if isSignedIn {
+                    BackgroundKeepAlive.shared.start()
+                }
+            case .active:
+                BackgroundKeepAlive.shared.stop()
+                if isSignedIn {
+                    model.startChatPolling()
+                }
+                // Немедленный опрос алертов/пропущенных звонков и обработка отложенного тапа.
+                Task { await model.onAppForeground() }
+                handlePendingRoute()
+            default:
+                break
+            }
+        }
+    }
+
+    /// Есть ли активная сессия с именем (тогда работают фоновые сервисы).
+    private var isSignedIn: Bool {
+        model.token != nil && model.me != nil && !model.needUsername
+    }
+
+    // MARK: - Маршрут тапа по уведомлению
+
+    /// Забрать отложенный маршрут (если тап пришёл до готовности UI) и открыть нужный экран.
+    private func handlePendingRoute() {
+        guard let route = NotificationRuntime.shared.consumePendingRoute() else { return }
+        RootView.apply(route, to: model)
+    }
+
+    @MainActor
+    private static func apply(_ route: NotificationRoute, to model: AppModel) {
+        switch route {
+        case .chat(let target):
+            // Закрываем возможный модальный лист и открываем именно этот чат (без стопки старых чатов).
+            model.rootModal = nil
+            withAnimation(Motion.tab) { model.tab = .chats }
+            if let last = model.path.last, case .chat(let current, _) = last, current.key == target.key { return }
+            model.path = [.chat(target, zoom: false)]
+        case .calls:
+            // Вкладка «Звонки» видна только на корне NavigationStack.
+            model.rootModal = nil
+            model.path.removeAll()
+            withAnimation(Motion.tab) { model.tab = .calls }
+        case .notifications:
+            model.rootModal = .notifications
         }
     }
 

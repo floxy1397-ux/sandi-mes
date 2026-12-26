@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AudioToolbox
 @preconcurrency import AVFoundation
 
 // MARK: - Нативные звонки Sandi (SignalR-релей, без WebRTC)
@@ -915,6 +916,8 @@ final class CallCenter: ObservableObject {
     @Published var localFrame: UIImage?
     @Published var errorText: String?
     @Published var callId: String?
+    /// Проверочный (тестовый) звонок: полностью локальный, без сервера и без микрофона/камеры.
+    @Published var isTest: Bool = false
 
     /// Есть ли сейчас живое WS-соединение с `/hub` (для подсказок/кнопок).
     @Published var connected: Bool = false
@@ -936,6 +939,15 @@ final class CallCenter: ObservableObject {
     private var callTimeoutTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     private var avatarTask: Task<Void, Never>?
+    /// Рингтон/вибрация входящего (цикл ~2 с), пока `phase == .incoming`.
+    private var ringTask: Task<Void, Never>?
+    /// Отложенный запуск проверочного входящего (через ~1 с после нажатия в настройках).
+    private var testCallTask: Task<Void, Never>?
+    /// id входящих, которые это устройство уже обработало (WS/локальное уведомление):
+    /// опрос `/calls` не присылает по ним «Пропущенный звонок» повторно.
+    private var handledIncomingIds: [String] = []
+    /// `sandi.call.ended` уже отправлен для текущего звонка (чтобы не дублировать при сбросе).
+    private var callEndedPosted = false
     /// Номер попытки звонка: защищает от гонки, если пользователь завершил и мгновенно перезвонил,
     /// пока предыдущий `CallStart` ещё не вернул результат.
     private var callAttempt = 0
@@ -984,6 +996,89 @@ final class CallCenter: ObservableObject {
         return CallFormat.clock(Date().timeIntervalSince(connectedAt))
     }
 
+    // MARK: - Проверочный звонок и дедупликация пропущенных
+
+    /// Был ли входящий звонок с этим id уже обработан на этом устройстве (WS/локальное уведомление).
+    /// Используется опросом `/calls`, чтобы не присылать «Пропущенный звонок» повторно.
+    func wasCallHandled(_ id: String) -> Bool {
+        handledIncomingIds.contains(id)
+    }
+
+    /// Проверочный входящий звонок: полностью локальный (без сервера, без медиа).
+    /// Через ~1 с после вызова: экран входящего, рингтон/вибрация; если приложение в фоне —
+    /// ещё и системное локальное уведомление «Входящий звонок» (так можно проверить фоновый режим:
+    /// нажмите «Проверить звонок» и сразу сверните приложение).
+    /// - Returns: `false`, если уже идёт звонок/дозвон (тогда вызывающий показывает тост).
+    @discardableResult
+    func simulateTestCall(video: Bool = false) -> Bool {
+        guard phase == .idle, !isBusy else { return false }
+        testCallTask?.cancel()
+        testCallTask = Task { @MainActor [weak self] in
+            _ = try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.testCallTask = nil
+            // Пока ждали, мог начаться настоящий звонок или пользователь уже в звонке — отменяем тест.
+            guard self.phase == .idle, !self.isBusy else { return }
+            self.beginTestIncoming(video: video)
+        }
+        return true
+    }
+
+    private func beginTestIncoming(video: Bool) {
+        prepareCall(peer: "Sandi Тест", video: video, incomingVideo: video, newPhase: .incoming)
+        isTest = true
+        let id = "test-" + UUID().uuidString
+        callId = id
+        statusText = "Проверочный звонок"
+        UIApplication.shared.isIdleTimerDisabled = true
+        Haptics.medium()
+        startRingLoop()
+        scheduleCallTimeout(seconds: Self.ringTimeout)
+        // Если в момент срабатывания приложение свёрнуто — показываем системное уведомление
+        // (в foreground достаточно экрана входящего поверх приложения).
+        if UIApplication.shared.applicationState != .active {
+            NotificationRuntime.shared.send(
+                title: "Входящий звонок",
+                subtitle: "@Sandi Тест",
+                body: "Проверочный звонок · нажмите, чтобы ответить",
+                sound: true,
+                userInfo: ["kind": "call", "callId": id, "peer": "Sandi Тест", "title": "@Sandi Тест"]
+            )
+        }
+    }
+
+    /// Цикл рингтона входящего: вибрация + системный звук каждые ~2 с, пока `phase == .incoming`.
+    private func startRingLoop() {
+        stopRingLoop()
+        ringTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.phase == .incoming else { break }
+                Haptics.medium()
+                AudioServicesPlaySystemSound(1007)
+                _ = try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func stopRingLoop() {
+        ringTask?.cancel()
+        ringTask = nil
+    }
+
+    private func rememberHandledCall(_ id: String) {
+        guard !isTest, !id.isEmpty else { return }
+        guard !handledIncomingIds.contains(id) else { return }
+        handledIncomingIds.append(id)
+        if handledIncomingIds.count > 120 { handledIncomingIds.removeFirst(handledIncomingIds.count - 120) }
+    }
+
+    /// Сообщаем `BackgroundKeepAlive`, что звонок завершён (он возобновит тихий плеер в фоне).
+    private func postCallEndedIfNeeded() {
+        guard !callEndedPosted, phase != .idle else { return }
+        callEndedPosted = true
+        NotificationCenter.default.post(name: .sandiCallEnded, object: nil)
+    }
+
     // MARK: - Конфигурация
 
     /// Сохраняет токен/имя и поднимает WS (при токене) либо отключает его (при nil).
@@ -1023,6 +1118,8 @@ final class CallCenter: ObservableObject {
     private func handleConnectionLost() {
         connected = false
         guard phase != .idle else { return }
+        // Проверочный звонок локальный — обрыв WS его не завершает.
+        if isTest { return }
         // Уже показываем уведомление о завершении/ошибке — не перетираем его.
         if errorText != nil, callId == nil, connectedAt == nil { return }
         finishWithNotice("Связь с сервером потеряна")
@@ -1120,6 +1217,8 @@ final class CallCenter: ObservableObject {
             return
         }
 
+        // Запоминаем id до уведомления: опрос /calls не пришлёт по нему «Пропущенный звонок».
+        rememberHandledCall(id)
         Haptics.medium()
         prepareCall(peer: from, video: wantsVideo, incomingVideo: wantsVideo, newPhase: .incoming)
         callId = id
@@ -1127,6 +1226,18 @@ final class CallCenter: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         loadPeerAvatar(from)
         scheduleCallTimeout(seconds: Self.ringTimeout)
+        startRingLoop()
+        // Приложение свёрнуто/экран выключен — системное уведомление (звук разбудит, тап откроет оверлей).
+        // В foreground входящий и так показывается экраном поверх приложения.
+        if UIApplication.shared.applicationState != .active {
+            NotificationRuntime.shared.send(
+                title: "Входящий звонок",
+                subtitle: "@" + from,
+                body: wantsVideo ? "Видеозвонок · нажмите, чтобы ответить" : "Аудиозвонок · нажмите, чтобы ответить",
+                sound: true,
+                userInfo: ["kind": "call", "callId": id, "peer": from, "title": "@" + from]
+            )
+        }
     }
 
     /// Принять входящий. `video == true` — «Принять с видео» (включаем камеру); `false` — только звук.
@@ -1134,6 +1245,7 @@ final class CallCenter: ObservableObject {
     func accept(video: Bool) {
         guard phase == .incoming, let id = callId else { return }
         cancelCallTimeout()
+        stopRingLoop()
         self.video = video
         errorText = nil
         statusText = "Соединяем…"
@@ -1141,6 +1253,13 @@ final class CallCenter: ObservableObject {
         phase = .active
         UIApplication.shared.isIdleTimerDisabled = true
         Haptics.success()
+
+        // Проверочный звонок: ничего не отправляем на сервер и не запускаем микрофон/камеру.
+        // Таймер идёт, кнопки «Микрофон/Динамик/Завершить» работают локально.
+        if isTest {
+            statusText = "Проверочный звонок"
+            return
+        }
 
         let wantsVideo = video
         Task { @MainActor [weak self] in
@@ -1168,7 +1287,7 @@ final class CallCenter: ObservableObject {
         guard phase != .idle else { return }
         let id = callId
         let reason: String = (phase == .incoming) ? "declined" : "ended"
-        if let id {
+        if let id, !isTest {
             signal.send(target: "CallEnd", arguments: [id, reason])
         }
         finishLocalEnd()
@@ -1277,6 +1396,8 @@ final class CallCenter: ObservableObject {
     /// Показывает итог звонка (собеседник отклонил/занят/пропал/завершил, нет ответа, обрыв WS):
     /// медиа сразу освобождается, оверлей показывает сообщение и «Закрыть»; через ~2.4 с закрывается сам.
     private func finishWithNotice(_ message: String) {
+        // Сначала сообщаем keep-alive, что звонок закончился (фаза ещё не idle), затем гасим медиа.
+        postCallEndedIfNeeded()
         cancelTimers()
         stopMedia()
         callId = nil
@@ -1299,7 +1420,7 @@ final class CallCenter: ObservableObject {
             errorText = nil
             return
         }
-        if let id = callId {
+        if let id = callId, !isTest {
             let reason: String = (phase == .incoming) ? "declined" : "ended"
             signal.send(target: "CallEnd", arguments: [id, reason])
         }
@@ -1322,6 +1443,7 @@ final class CallCenter: ObservableObject {
         callTimeoutTask = nil
         noticeTask?.cancel()
         noticeTask = nil
+        stopRingLoop()
     }
 
     private func cancelCallTimeout() {
@@ -1331,11 +1453,15 @@ final class CallCenter: ObservableObject {
 
     /// Полный сброс в `.idle`: останавливает медиа, таймеры, отпускает экран и очищает поля.
     private func resetCall() {
+        // Любой сброс из активной/входящей фазы = звонок закончился (end/decline/таймаут/ошибка/обрыв).
+        postCallEndedIfNeeded()
         callAttempt += 1
         earlyAcceptedId = nil
         earlyEndedId = nil
         earlyEndedReason = "ended"
         cancelTimers()
+        testCallTask?.cancel()
+        testCallTask = nil
         avatarTask?.cancel()
         avatarTask = nil
         stopMedia()
@@ -1353,19 +1479,24 @@ final class CallCenter: ObservableObject {
         localFrame = nil
         peerAvatar = nil
         cameraFront = true
+        isTest = false
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
     /// Сброс полей перед новым звонком; `newPhase` — `.outgoing` или `.incoming`.
     private func prepareCall(peer: String, video: Bool, incomingVideo: Bool, newPhase: CallPhase) {
         callAttempt += 1
+        callEndedPosted = false
         earlyAcceptedId = nil
         earlyEndedId = nil
         earlyEndedReason = "ended"
         cancelTimers()
+        testCallTask?.cancel()
+        testCallTask = nil
         avatarTask?.cancel()
         avatarTask = nil
         stopMedia()
+        isTest = false
         self.peer = peer
         self.video = video
         self.incomingVideo = incomingVideo
@@ -1393,10 +1524,15 @@ final class CallCenter: ObservableObject {
 
             if self.phase == .incoming {
                 // Не ответили: сообщаем серверу «no-answer» и тихо убираем входящий.
-                self.signal.send(target: "CallEnd", arguments: [expectedId, "no-answer"])
+                // Проверочный звонок локальный — серверу ничего не шлём.
+                if !self.isTest {
+                    self.signal.send(target: "CallEnd", arguments: [expectedId, "no-answer"])
+                }
                 self.resetCall()
             } else if self.phase == .outgoing, self.connectedAt == nil {
-                self.signal.send(target: "CallEnd", arguments: [expectedId, "no-answer"])
+                if !self.isTest {
+                    self.signal.send(target: "CallEnd", arguments: [expectedId, "no-answer"])
+                }
                 self.finishWithNotice("Нет ответа")
             }
         }
@@ -1536,6 +1672,8 @@ final class CallCenter: ObservableObject {
 
     func flipCamera() {
         guard phase == .active, video else { return }
+        // Проверочный звонок: камеры нет — кнопка не должна ругаться «Не удалось переключить камеру».
+        if isTest { return }
         Haptics.selection()
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1613,9 +1751,9 @@ private struct CallIncomingView: View {
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
                         .tracking(1.8)
                         .foregroundStyle(Sandi.muted)
-                    Text(center.incomingVideo ? "Входящий видеозвонок" : "Входящий звонок")
+                    Text(center.isTest ? "Проверочный звонок" : (center.incomingVideo ? "Входящий видеозвонок" : "Входящий звонок"))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Sandi.text.opacity(0.92))
+                        .foregroundStyle(center.isTest ? Sandi.gold : Sandi.text.opacity(0.92))
                 }
 
                 CallAvatarView(
@@ -1633,9 +1771,11 @@ private struct CallIncomingView: View {
                         .foregroundStyle(Sandi.text)
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
-                    Text(center.incomingVideo
-                         ? "Видеозвонок · нажмите «Принять с видео», чтобы включить камеру"
-                         : "Аудиозвонок · Sandi")
+                    Text(center.isTest
+                         ? "Проверочный звонок · примите или отклоните — это тест уведомлений и звонков"
+                         : (center.incomingVideo
+                            ? "Видеозвонок · нажмите «Принять с видео», чтобы включить камеру"
+                            : "Аудиозвонок · Sandi"))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(Sandi.muted)
                         .multilineTextAlignment(.center)
@@ -1888,7 +2028,8 @@ private struct CallScreenView: View {
                 center.toggleSpeaker()
             }
 
-            if center.video {
+            // В проверочном звонке камеры нет — кнопку не показываем.
+            if center.video, !center.isTest {
                 CallControlButton(
                     systemName: "arrow.triangle.2.circlepath.camera",
                     title: "Камера",
@@ -1964,6 +2105,8 @@ private struct CallVideoView: View {
         if center.errorText != nil {
             return center.phase == .outgoing ? "Звонок не состоялся" : "Звонок завершён"
         }
+        // Проверочный звонок локальный: удалённого видео не будет — не пишем «Ожидаем видео…».
+        if center.isTest { return "Проверочный звонок" }
         if center.phase == .outgoing { return "Ждём ответа…" }
         return "Ожидаем видео…"
     }

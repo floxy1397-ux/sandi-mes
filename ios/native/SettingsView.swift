@@ -19,6 +19,8 @@ struct SettingsView: View {
     @State private var promoOK = false
     @State private var showLogout = false
     @State private var appeared = false
+    @State private var notifDeniedAlert = false
+    @State private var callTestNote: String?
 
     private var username: String {
         (model.me?.username ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,10 +63,28 @@ struct SettingsView: View {
                         SettingsRowDivider()
                         SettingsToggleRow(icon: "iphone.radiowaves.left.and.right", title: "Вибрация", subtitle: "Лёгкая отдача при входящем", tint: Sandi.accent2, isOn: $notifyHaptics)
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "bell.badge.fill", title: "Проверить уведомление", subtitle: "Звук, вибрация и запись в списке", tint: Sandi.gold) {
-                            Haptics.light()
-                            model.testNotification()
-                            model.rootModal = .notifications
+                        SettingsActionRow(icon: "bell.badge.fill", title: "Проверить уведомление", subtitle: "Системный баннер, звук и запись в списке", tint: Sandi.gold) {
+                            runNotificationTest()
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "phone.fill", title: "Проверить звонок", subtitle: "Придёт проверочный входящий звонок — примите или отклоните", tint: Sandi.success) {
+                            runTestCall(video: false)
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "video.fill", title: "Проверить видеозвонок", subtitle: "То же самое, но с экраном видеозвонка", tint: Sandi.accent3) {
+                            runTestCall(video: true)
+                        }
+                        if let note = callTestNote {
+                            SettingsRowDivider()
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "info.circle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Sandi.accent3)
+                                Text(note)
+                                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                    .foregroundStyle(Sandi.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 9)
                         }
                     }
 
@@ -125,8 +145,16 @@ struct SettingsView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { header }
+        // Проверочный/реальный входящий звонок должен быть виден и поверх настроек-листа.
+        .overlay { CallOverlayHost() }
         .preferredColorScheme(.dark)
         .tint(Sandi.accent3)
+        .alert("Уведомления выключены", isPresented: $notifDeniedAlert) {
+            Button("Открыть Настройки") { NotificationRuntime.shared.openSettings() }
+            Button("Позже", role: .cancel) {}
+        } message: {
+            Text("Разрешите уведомления для Sandi в Настройках → Уведомления. Без этого система не покажет баннер и не проиграет звук, когда приложение свёрнуто.")
+        }
         .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogout, titleVisibility: .visible) {
             Button("Выйти", role: .destructive) {
                 Haptics.medium()
@@ -269,8 +297,54 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Хелперы
+    // MARK: - Проверка уведомлений и звонков
 
+    /// «Проверить уведомление»: запись в списке + звук/вибрация (как раньше) и системное локальное
+    /// уведомление с задержкой ~1.5 с — баннер и звук видны даже в foreground, а если успеть свернуть
+    /// приложение, придёт как фоновое. Если разрешение запрещено — алерт с переходом в Настройки.
+    private func runNotificationTest() {
+        Haptics.light()
+        model.testNotification()
+        Task { @MainActor in
+            let allowed = await NotificationRuntime.shared.ensureAuthorized()
+            guard allowed else {
+                Haptics.error()
+                notifDeniedAlert = true
+                return
+            }
+            // Открываем список уведомлений (как и раньше) — там уже есть тестовая запись.
+            withAnimation(Motion.appear) { model.rootModal = .notifications }
+            // Даём время увидеть/свернуть приложение: системный баннер приходит через ~1.5 с.
+            _ = try? await Task.sleep(nanoseconds: 1_500_000_000)
+            NotificationRuntime.shared.send(
+                title: "Sandi",
+                subtitle: "Проверка уведомлений",
+                body: "Звук, вибрация и баннер работают. Сверните приложение — уведомления продолжат приходить в фоне.",
+                sound: true,
+                userInfo: ["kind": "notice"]
+            )
+            model.showToast("Проверочное уведомление отправлено", icon: "bell.badge.fill", color: Sandi.gold)
+        }
+    }
+
+    /// «Проверить звонок» / «Проверить видеозвонок»: локальный входящий через ~1 с.
+    /// Оверлей звонка показывается поверх настроек (CallOverlayHost добавлен в body).
+    private func runTestCall(video: Bool) {
+        if CallCenter.shared.simulateTestCall(video: video) {
+            Haptics.medium()
+            withAnimation(Motion.appear) {
+                callTestNote = video
+                    ? "Проверочный видеозвонок придёт через секунду. Можно свернуть приложение — тогда сработают системное уведомление и рингтон."
+                    : "Проверочный звонок придёт через секунду. Можно свернуть приложение — тогда сработают системное уведомление и рингтон."
+            }
+            model.showToast("Проверочный звонок через секунду…", icon: "phone.fill", color: Sandi.success)
+        } else {
+            Haptics.error()
+            model.showToast("Уже идёт звонок", icon: "phone.fill", color: Sandi.gold)
+        }
+    }
+
+    // MARK: - Хелперы
 
     private func openRoot(_ modal: RootModal) {
         Haptics.light()

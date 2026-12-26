@@ -114,14 +114,20 @@ function fillImages(root = document) {
     const url = await mediaUrl(id); if (url) el.innerHTML = `<img src="${url}" alt="">`;
   });
 }
-const tick = (tip) => `<span class="tick" title="${esc(tip)}">✓</span>`;
+const tick = (tip, cls = "") => `<span class="tick${cls ? " " + cls : ""}" title="${esc(tip)}">✓</span>`;
+// Роль рядом с ником: владелец — «Создатель · Администратор» (и бесконечные звёзды), разработчики/менеджеры — «Администратор».
+function roleLabel(username) {
+  const u = String(username || "").toLowerCase();
+  if (badges.owner && u === String(badges.owner).toLowerCase()) return "Создатель · Администратор · ⭐ ∞ звёзд";
+  if ((badges.developers || []).some(d => d.toLowerCase() === u) || (badges.managers || []).some(d => d.toLowerCase() === u)) return "Администратор";
+  return "";
+}
 function badgeFor(c) {
   if (c.type === "channel" && badges.channels.includes(c.id)) return tick("Официальный канал");
   if (c.type === "user" && !c.saved) {
     const u = String(c.username || "").toLowerCase();
-    if (badges.owner && u === String(badges.owner).toLowerCase()) return `<span class="tick lord" title="Владыка мира">👑</span>`;
-    if (badges.developers.some(d => d.toLowerCase() === u)) return tick("Официальный аккаунт разработчика");
-    if ((badges.managers || []).some(d => d.toLowerCase() === u)) return tick("Менеджер Sandi");
+    if (badges.owner && u === String(badges.owner).toLowerCase()) return tick("Создатель · Администратор", "gold");
+    if ((badges.developers || []).some(d => d.toLowerCase() === u) || (badges.managers || []).some(d => d.toLowerCase() === u)) return tick("Администратор", "gold");
   }
   return "";
 }
@@ -1082,10 +1088,7 @@ async function openInfo() {
     const botCmds = isBot ? botCommandsOf(c.bot) : [];
     const about = c.saved ? "Заметки и сохранённые сообщения. Видите только вы."
       : isBot ? esc((c.bot?.description || "").trim() || "бот · отвечает в чате")
-      : badges.owner && badges.owner.toLowerCase() === String(c.username || "").toLowerCase() ? "👑 Владыка мира · ⭐ ∞ звёзд"
-      : (badges.managers || []).some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Менеджер Sandi"
-      : badges.developers.some(d => d.toLowerCase() === c.username.toLowerCase()) ? "Администратор мессенджера"
-      : esc(lastSeenText(c.online, c.lastSeen));
+      : roleLabel(c.username) || esc(lastSeenText(c.online, c.lastSeen));
     const miniNow = c.saved ? GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true }) : GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true });
     openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)}${isBot ? ` <span class="bot-tag">бот</span>` : ""} ${badgeFor(c)}</h3>
       <p class="note">${about}</p>${miniNow ? `<div class="info-gifts" id="infoGifts">${miniNow}</div>` : `<div class="info-gifts" id="infoGifts"></div>`}</div>
@@ -1153,7 +1156,8 @@ async function openComments(postId) {
 
 function openProfile() {
   const profMini = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
-  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${badges.owner && badges.owner.toLowerCase() === me.username.toLowerCase() ? `<p class="note" style="margin:6px 0 0">👑 Владыка мира · ⭐ ∞ звёзд</p>` : ""}${profMini ? `<div class="info-gifts prof-gifts" id="profGifts">${profMini}</div>` : ""}</div>
+  const profRole = roleLabel(me.username);
+  openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${profRole ? `<p class="note" style="margin:6px 0 0">${esc(profRole)}</p>` : ""}${profMini ? `<div class="info-gifts prof-gifts" id="profGifts">${profMini}</div>` : ""}</div>
     <button class="rowbtn" id="pAvatar">🎨 <span>Сменить аватарку</span></button>
     <button class="rowbtn" id="pName">✏ <span>Сменить юзернейм</span></button>
     <button class="rowbtn" id="pPass">🔒 <span>${me.hasPassword ? "Сменить пароль" : "Задать пароль"}</span></button>

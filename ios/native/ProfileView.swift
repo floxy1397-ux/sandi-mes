@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - Профиль
 
-/// Корень вкладки «Профиль». NavigationStack и фон `SandiBackground()` живут в Shell/Root —
-/// здесь только контент, свой заголовок и стеклянные компоненты из Core.
+/// Корень вкладки «Профиль». NavigationStack живёт в Shell; фон `SandiBackground()` рисуем сами
+/// (как в GiftsView), чтобы вкладка была самодостаточной и стекло играло на своих пятнах.
 struct ProfileView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -71,27 +71,30 @@ struct ProfileView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 22) {
-                profileCard
-                    .profileReveal(appeared, index: 0, reduceMotion: reduceMotion)
-                showcaseSection
-                    .profileReveal(appeared, index: 1, reduceMotion: reduceMotion)
-                collectionSection
-                    .profileReveal(appeared, index: 2, reduceMotion: reduceMotion)
-                actionsSection
-                    .profileReveal(appeared, index: 3, reduceMotion: reduceMotion)
-                logoutCard
-                    .profileReveal(appeared, index: 4, reduceMotion: reduceMotion)
-                footer
-                    .profileReveal(appeared, index: 5, reduceMotion: reduceMotion)
+        ZStack {
+            SandiBackground()
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    profileCard
+                        .profileReveal(appeared, index: 0, reduceMotion: reduceMotion)
+                    showcaseSection
+                        .profileReveal(appeared, index: 1, reduceMotion: reduceMotion)
+                    collectionSection
+                        .profileReveal(appeared, index: 2, reduceMotion: reduceMotion)
+                    actionsSection
+                        .profileReveal(appeared, index: 3, reduceMotion: reduceMotion)
+                    logoutCard
+                        .profileReveal(appeared, index: 4, reduceMotion: reduceMotion)
+                    footer
+                        .profileReveal(appeared, index: 5, reduceMotion: reduceMotion)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 118)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 118)
-        }
-        .refreshable {
-            await model.refreshGiftData()
+            .refreshable {
+                await model.refreshGiftData()
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             header

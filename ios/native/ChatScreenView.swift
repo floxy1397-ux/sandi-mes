@@ -332,10 +332,10 @@ struct ChatScreenView: View {
             loading = false
             await model.markRead(target)
         } catch let e as APIError {
-            error = e.message
+            self.error = e.message
             loading = false
         } catch {
-            error = "Не удалось загрузить сообщения"
+            self.error = "Не удалось загрузить сообщения"
             loading = false
         }
     }
@@ -393,15 +393,12 @@ struct ChatScreenView: View {
                         }
                     }
                 }
-            } catch {
+            } catch let err {
+                let message = (err as? APIError)?.message ?? "Не удалось отправить сообщение"
                 await MainActor.run {
                     messages.removeAll { $0.id == tempId }
                     text = raw
-                    if let e = error as? APIError {
-                        model.showToast(e.message, icon: "exclamationmark.triangle.fill", color: Sandi.danger)
-                    } else {
-                        model.showToast("Не удалось отправить сообщение", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
-                    }
+                    model.showToast(message, icon: "exclamationmark.triangle.fill", color: Sandi.danger)
                     Haptics.error()
                 }
             }

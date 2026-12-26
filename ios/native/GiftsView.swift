@@ -166,11 +166,14 @@ struct GiftsView: View {
     // MARK: Загрузка и обновление
 
     private func initialLoad() async {
-        guard model.gifts.isEmpty else { return }
-        bootLoading = true
-        await model.loadCoins()
-        await model.loadMyGifts()
-        bootLoading = false
+        if model.gifts.isEmpty {
+            bootLoading = true
+            defer { bootLoading = false }
+            await model.loadCoins()
+            await model.loadMyGifts()
+        } else {
+            bootLoading = false
+        }
     }
 
     private func refreshAll() {
@@ -180,10 +183,6 @@ struct GiftsView: View {
             await model.refreshGiftData()
             refreshing = false
         }
-    }
-
-    private func retryRefresh() {
-        refreshAll()
     }
 
     // MARK: Витрина
@@ -282,7 +281,7 @@ struct GiftsView: View {
         VStack(spacing: 8) {
             ErrorBanner(text: message)
             SoftButton(title: "Повторить", systemImage: "arrow.clockwise") {
-                retryRefresh()
+                refreshAll()
             }
         }
     }
@@ -593,7 +592,7 @@ private struct GiftCatalogSkeleton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
-    private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
@@ -621,7 +620,7 @@ private struct GiftCatalogSkeleton: View {
                 }
                 .opacity(reduceMotion ? 0.75 : (pulse ? 0.55 : 1))
                 .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true).delay(Double(index % 3) * 0.12),
+                    reduceMotion ? nil : Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true).delay(Double(index % 3) * 0.12),
                     value: pulse
                 )
             }
@@ -665,7 +664,7 @@ private struct GiftMineSkeleton: View {
                 }
                 .opacity(reduceMotion ? 0.75 : (pulse ? 0.55 : 1))
                 .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true).delay(Double(index) * 0.12),
+                    reduceMotion ? nil : Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true).delay(Double(index) * 0.12),
                     value: pulse
                 )
             }
@@ -976,8 +975,8 @@ private struct GiftCollectionSummary: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("КОЛЛЕКЦИЯ")
                         .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(Sandi.text.opacity(0.72))
                         .kerning(0.7)
+                        .foregroundStyle(Sandi.text.opacity(0.72))
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text("\(count)")
                             .font(.system(size: 34, weight: .heavy, design: .rounded))
@@ -1571,17 +1570,17 @@ struct GiftDetailView: View {
     }
 
     @ViewBuilder private func sendHint(total: Int, affordable: Bool) -> some View {
-        if !affordable && !model.infinite {
-            hintRow(
-                icon: "exclamationmark.circle.fill",
-                text: "Не хватает \(Fmt.num(max(0, total - model.coins))) scoins — пополните баланс в профиле.",
-                color: Sandi.danger
-            )
-        } else if selectedRecipient == nil {
+        if selectedRecipient == nil {
             hintRow(
                 icon: "person.crop.circle",
                 text: "Выберите получателя, чтобы подарить подарок.",
                 color: Sandi.muted
+            )
+        } else if !affordable && !model.infinite {
+            hintRow(
+                icon: "exclamationmark.circle.fill",
+                text: "Не хватает \(Fmt.num(max(0, total - model.coins))) scoins — пополните баланс в профиле.",
+                color: Sandi.danger
             )
         } else if model.infinite {
             hintRow(
@@ -1704,7 +1703,7 @@ struct GiftDetailView: View {
     }
 
     private func sendGift() {
-        guard !sending, let recipient = selectedRecipient, let gift = giftDefForSend() else { return }
+        guard !sending, let recipient = selectedRecipient, let gift = model.giftDef(giftId) else { return }
         let bd = backdropId
         let sk = skinId
         sending = true
@@ -1718,10 +1717,8 @@ struct GiftDetailView: View {
                 withAnimation(reduceMotion ? nil : Motion.soft) { showConfetti = true }
                 let delay: UInt64 = reduceMotion ? 700_000_000 : 1_050_000_000
                 try? await Task.sleep(nanoseconds: delay)
-                await MainActor.run {
-                    showConfetti = false
-                    finishAndPop()
-                }
+                showConfetti = false
+                finishAndPop()
             } catch {
                 sending = false
                 Haptics.error()
@@ -1729,10 +1726,6 @@ struct GiftDetailView: View {
                 sendError = message
             }
         }
-    }
-
-    private func giftDefForSend() -> GiftDef? {
-        return model.giftDef(giftId)
     }
 
     private func finishAndPop() {
@@ -2253,8 +2246,8 @@ private struct ConfettiBurst: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
 
-    private let palette: [Color] = [Sandi.gold, Sandi.accent, Sandi.accent2, Sandi.accent3, Sandi.success, Color(hex: "FF6BA8")]
-    private let count = 26
+    let palette: [Color] = [Sandi.gold, Sandi.accent, Sandi.accent2, Sandi.accent3, Sandi.success, Color(hex: "FF6BA8")]
+    let count = 26
 
     var body: some View {
         GeometryReader { geo in
@@ -2323,7 +2316,9 @@ struct GiftRestyleSheet: View {
     }
 
     private var changed: Bool {
-        return backdropId != item.backdrop || skinId != item.skin
+        let originalBackdrop = item.backdrop.isEmpty ? "classic" : item.backdrop
+        let originalSkin = item.skin.isEmpty ? "classic" : item.skin
+        return backdropId != originalBackdrop || skinId != originalSkin
     }
 
     private var surcharge: Int {

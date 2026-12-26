@@ -523,7 +523,7 @@ private struct WebProgressBar: View {
             }
         }
         .frame(height: 3)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: progress)
+        .animation(reduceMotion ? nil : Animation.easeOut(duration: 0.22), value: progress)
         .accessibilityHidden(true)
     }
 }

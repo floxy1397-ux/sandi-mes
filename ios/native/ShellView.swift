@@ -211,6 +211,10 @@ struct GlassTabBar: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                     }
+                    // ВАЖНО: фиксируем размер ZStack, иначе Capsule внутри него растягивается
+                    // на всю предложенную высоту (в ZStack у нижнего края экрана это весь экран).
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.94))

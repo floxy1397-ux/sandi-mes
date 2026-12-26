@@ -11,7 +11,7 @@
 
 ## Сборка
 
-Нужен Mac с Xcode 26.6+ (iOS 26 SDK). В облаке — GitHub Actions `macos-26`:
+Нужен Mac с Xcode 26+ (iOS 26 SDK) или Xcode 27 (iOS 27 SDK). В облаке — GitHub Actions: `ios.yml` (`macos-26`), `ios-x27.yml` (`xcode-27`, Xcode 27.1 / iOS 27.1), `ios-sim.yml` (QA в симуляторе).
 
 ```bash
 bash ios/build.sh          # → ios/build/Sandi.ipa (unsigned)

@@ -102,13 +102,17 @@ struct GiftsView: View {
             }
         }
         .alert("Подарить себе?", isPresented: quickGiftAlertBinding, presenting: quickGift) { gift in
-            Button("Подарить за \(Fmt.num(gift.price)) scoins") {
+            Button {
                 sendGiftToSelf(gift)
                 quickGift = nil
+            } label: {
+                Text(model.infinite ? "Подарить" : "Подарить за \(Fmt.num(gift.price)) scoins")
             }
             Button("Отмена", role: .cancel) { quickGift = nil }
         } message: { gift in
-            Text("«\(gift.title)» появится в вашей коллекции и в «Избранном». Спишется \(Fmt.num(gift.price)) scoins — базовая цена, без фона и стиля.")
+            Text(model.infinite
+                 ? "«\(gift.title)» появится в вашей коллекции и в «Избранном». Безлимит владельца: scoins не спишутся."
+                 : "«\(gift.title)» появится в вашей коллекции и в «Избранном». Спишется \(Fmt.num(gift.price)) scoins — базовая цена, без фона и стиля.")
         }
     }
 
@@ -451,7 +455,7 @@ private struct GiftBalanceCapsule: View {
         .sandiGlassCapsule()
         .animation(Motion.soft, value: coins)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(infinite ? "Безлимитный баланс" : "Баланс \(Fmt.num(coins)) scoins")
+        .accessibilityLabel(Text(infinite ? "Безлимитный баланс" : "Баланс \(Fmt.num(coins)) scoins"))
     }
 }
 
@@ -592,7 +596,9 @@ private struct GiftCatalogSkeleton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
 
-    let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    private var columns: [GridItem] {
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
@@ -751,7 +757,7 @@ private struct GiftCardView: View {
                 .fill(rarityColor.opacity(0.30))
                 .frame(width: 74, height: 74)
                 .blur(radius: 22)
-            GiftImage(id: gift.model, size: 82)
+            GiftImage(id: gift.model, size: 86)
                 .shadow(color: rarityColor.opacity(0.5), radius: 12, x: 0, y: 5)
         }
         .frame(height: 92)
@@ -774,8 +780,12 @@ private struct GiftCardView: View {
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundStyle(rarityColor)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.68)
+                    .minimumScaleFactor(0.65)
             }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule(style: .continuous).fill(rarityColor.opacity(0.14)))
+            .overlay(Capsule(style: .continuous).strokeBorder(rarityColor.opacity(0.34), lineWidth: 0.7))
             .frame(maxWidth: .infinity, alignment: .center)
 
             HStack(spacing: 3) {
@@ -2032,6 +2042,14 @@ private struct GiftSummaryRow: View {
     var accent: Color = Sandi.text
     var bold: Bool = false
 
+    init(label: String, value: String, detail: String? = nil, accent: Color = Sandi.text, bold: Bool = false) {
+        self.label = label
+        self.value = value
+        self.detail = detail
+        self.accent = accent
+        self.bold = bold
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
@@ -2237,13 +2255,13 @@ private struct ConfettiBurst: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
 
-    let palette: [Color] = [Sandi.gold, Sandi.accent, Sandi.accent2, Sandi.accent3, Sandi.success, Color(hex: "FF6BA8")]
-    let count = 26
+    private static let palette: [Color] = [Sandi.gold, Sandi.accent, Sandi.accent2, Sandi.accent3, Sandi.success, Color(hex: "FF6BA8")]
+    private static let count = 26
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                ForEach(0..<count, id: \.self) { index in
+                ForEach(0..<Self.count, id: \.self) { index in
                     particle(index)
                 }
             }
@@ -2260,9 +2278,9 @@ private struct ConfettiBurst: View {
     }
 
     private func particle(_ index: Int) -> some View {
-        let angle = (Double(index) / Double(count)) * Double.pi * 2.0
+        let angle = (Double(index) / Double(Self.count)) * Double.pi * 2.0
         let distance: CGFloat = 100 + CGFloat(index % 5) * 26
-        let color: Color = palette[index % palette.count]
+        let color: Color = Self.palette[index % Self.palette.count]
         let isLong = index % 3 == 0
         let rotation = Double(index * 37) + Double(progress) * 220
         let opacity: Double = reduceMotion ? 0.85 : Double(max(0, 1 - progress * 0.92))

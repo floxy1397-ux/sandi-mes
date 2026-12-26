@@ -82,6 +82,7 @@ struct ChatListView: View {
             )
         }
         .animation(Motion.appear, value: showSearch)
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             if model.chats.isEmpty { await model.refreshChats() }
         }

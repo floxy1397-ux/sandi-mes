@@ -35,19 +35,29 @@ done
 cp icon.png "$APP/icon.png"
 printf 'APPL????' > "$APP/PkgInfo"
 
-# 3. PNG подарков (208 шт.) — берём с GitHub Pages, чтобы не тащить 40 МБ в репозиторий
-if [ -f gift_ids.txt ]; then
-  total=0; ok=0
+# 3. PNG подарков (208 шт.) — основной источник: zip в release v2.5.1; запасной — поштучно с сайта
+ok=0
+GIFTS_ZIP="https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.5.1/gifts-2.5.1.zip"
+if curl -fsSL --retry 3 --max-time 240 -o build/gifts.zip "$GIFTS_ZIP"; then
+  if unzip -q -o build/gifts.zip -d "$APP/gifts"; then
+    ok="$(find "$APP/gifts" -name '*.png' | wc -l | tr -d ' ')"
+    echo "Gift PNGs из release-архива: $ok"
+  fi
+fi
+if [ "${ok:-0}" -lt 200 ] && [ -f gift_ids.txt ]; then
+  echo "Архив не сработал ($ok) — пробуем поштучно (Netlify, затем GitHub Pages)…"
+  ok=0; total=0
   while IFS= read -r id; do
     [ -z "$id" ] && continue
     total=$((total + 1))
-    if curl -fsSL --retry 2 --max-time 25 "https://floxy1397-ux.github.io/sandi-mes/app/gifts/${id}.png" -o "$APP/gifts/${id}.png"; then
+    if curl -fsSL --retry 1 --max-time 20 "https://sandi-messenger.netlify.app/app/gifts/${id}.png" -o "$APP/gifts/${id}.png" \
+      || curl -fsSL --retry 1 --max-time 20 "https://floxy1397-ux.github.io/sandi-mes/app/gifts/${id}.png" -o "$APP/gifts/${id}.png"; then
       ok=$((ok + 1))
     fi
   done < gift_ids.txt
-  echo "Gift PNGs: $ok / $total"
-  if [ "$ok" -eq 0 ]; then echo "WARN: подарки не скачались — будут символы-заглушки"; fi
+  echo "Gift PNGs поштучно: $ok / $total"
 fi
+if [ "${ok:-0}" -eq 0 ]; then echo "WARN: подарки не скачались — будут символы-заглушки"; fi
 
 # 4. Упаковка: .ipa — это zip с папкой Payload
 (cd build && zip -qry Sandi.ipa Payload)

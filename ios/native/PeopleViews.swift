@@ -151,7 +151,7 @@ struct ContactsView: View {
 
     private var topBar: some View {
         VStack(spacing: 8) {
-            PeopleHeader(title: "Контакты", subtitle: headerSubtitle)
+            PeopleHeader(title: "Контакты", subtitle: headerSubtitle, onClose: { dismiss() })
             PeopleSearchField(placeholder: "Поиск по имени или @username", text: $search)
                 .padding(.horizontal, 16)
         }
@@ -374,7 +374,7 @@ struct NewChatView: View {
 
     private var topBar: some View {
         VStack(spacing: 8) {
-            PeopleHeader(title: "Новый чат", subtitle: "Поиск людей и ботов по @username")
+            PeopleHeader(title: "Новый чат", subtitle: "Поиск людей и ботов по @username", onClose: { dismiss() })
             PeopleSearchField(
                 placeholder: "Поиск по @username",
                 text: $query,
@@ -634,7 +634,8 @@ struct BlockedView: View {
             title: "Заблокированные",
             subtitle: rows.isEmpty
                 ? "Список блокировок"
-                : "\(peopleCount(rows.count, one: "человек", few: "человека", many: "человек")) в списке"
+                : "\(peopleCount(rows.count, one: "человек", few: "человека", many: "человек")) в списке",
+            onClose: { dismiss() }
         )
         .padding(.bottom, 8)
         .background(PeopleTopBackground())
@@ -884,7 +885,8 @@ struct AIAssistantView: View {
             subtitle: "Отвечает по вашей переписке",
             actionTitle: "Очистить",
             actionIcon: "trash",
-            actionEnabled: canClear
+            actionEnabled: canClear,
+            onClose: { dismiss() }
         ) {
             clearConversation()
         }
@@ -919,7 +921,8 @@ struct AIAssistantView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 12)
             }
-            .defaultScrollAnchor(.bottom)
+            // Не используем `.defaultScrollAnchor(.bottom)`: приветствие и чипы должны быть
+            // сверху, а к низу прокручиваем сами при появлении сообщений/«Думаю…».
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in
                 scrollToBottom(proxy, animated: !reduceMotion)
@@ -1175,7 +1178,8 @@ struct NotificationsView: View {
             subtitle: "Пока приложение открыто",
             actionTitle: "Очистить",
             actionIcon: "trash",
-            actionEnabled: !model.notices.isEmpty
+            actionEnabled: !model.notices.isEmpty,
+            onClose: { dismiss() }
         ) {
             clearAll()
         }
@@ -1319,6 +1323,8 @@ private struct PeopleHeader: View {
     var actionTitle: String? = nil
     var actionIcon: String = "trash"
     var actionEnabled: Bool = true
+    /// Закрытие листа. Экраны передают сюда свой `dismiss`; fallback — environment.
+    var onClose: (() -> Void)? = nil
     var action: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
@@ -1344,7 +1350,11 @@ private struct PeopleHeader: View {
             }
             // GlassIconButton сам даёт лёгкий haptic — здесь только закрываем лист.
             GlassIconButton(systemName: "xmark", size: 38) {
-                dismiss()
+                if let onClose {
+                    onClose()
+                } else {
+                    dismiss()
+                }
             }
             .accessibilityLabel("Закрыть")
         }

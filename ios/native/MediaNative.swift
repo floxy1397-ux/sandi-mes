@@ -66,7 +66,7 @@ private enum NativeMediaText {
 // MARK: - Загрузка сырых данных на /media (private)
 
 /// Загружает файл на `POST {server}/media?kind=...` сырым телом (не multipart).
-/// Заголовки и формат ответа — как у веб-версии: `Authorization`, `ngrok-skip-browser-warning`,
+/// Заголовки и формат ответа — как у приложении: `Authorization`, `ngrok-skip-browser-warning`,
 /// `Content-Type`, `X-File-Name: <urlencoded>`, `X-File-Type: <mime>`; ответ `{ "id": "<hex>" }`.
 private enum NativeMediaUploader {
     private struct UploadReply: Decodable {
@@ -331,7 +331,7 @@ extension AppModel {
     @MainActor
     private func nativeEnsureWritable(_ target: ChatTarget) throws {
         if case .channel = target.kind {
-            throw APIError(message: "Публикация в канале — в веб-версии", status: nil)
+            throw APIError(message: "Публикация в канале — через «Написать пост»", status: nil)
         }
     }
 
@@ -371,7 +371,7 @@ extension AppModel {
             touchChat(target, text: text, kind: kind, time: item.sentAt, fromMe: true)
             return message
         case .channel:
-            throw APIError(message: "Публикация в канале — в веб-версии", status: nil)
+            throw APIError(message: "Публикация в канале — через «Написать пост»", status: nil)
         }
     }
 }
@@ -510,6 +510,8 @@ private final class VoicePlayerModel: NSObject, ObservableObject, AVAudioPlayerD
                 releaseSession()
                 return
             }
+            // Переактивируем сессию с нуля: после паузы/прерывания категория могла сброситься.
+            releaseSession()
             guard acquireSession() else {
                 failed = true
                 Haptics.error()
@@ -719,7 +721,7 @@ private final class VoicePlayerModel: NSObject, ObservableObject, AVAudioPlayerD
 
 // MARK: - Нативное отображение медиа-сообщений
 
-/// Содержимое медиа-сообщения для переписки (вместо заглушек «открыть в веб-версии»):
+/// Содержимое медиа-сообщения для переписки (вместо заглушек «открыть»):
 /// фото, файл, голосовое, стикер; видео/кружок и неизвестные типы — карточка с переходом в веб.
 struct NativeMediaContent: View {
     let kind: String
@@ -744,11 +746,11 @@ struct NativeMediaContent: View {
         case "sticker":
             NativeStickerBubble(text: text)
         case "video":
-            NativeWebFallbackCard(icon: "video.fill", title: "Видео", subtitle: "Видео — откройте в веб-версии", mine: mine, onOpenWeb: onOpenWeb)
+            NativeWebFallbackCard(icon: "video.fill", title: "Видео", subtitle: "Видео — откройте в приложении", mine: mine, onOpenWeb: onOpenWeb)
         case "circle":
-            NativeWebFallbackCard(icon: "video.circle.fill", title: "Кружок", subtitle: "Кружок — откройте в веб-версии", mine: mine, onOpenWeb: onOpenWeb)
+            NativeWebFallbackCard(icon: "video.circle.fill", title: "Кружок", subtitle: "Кружок — откройте в приложении", mine: mine, onOpenWeb: onOpenWeb)
         default:
-            NativeWebFallbackCard(icon: "square.dashed", title: previewText(kind: kind, text: text), subtitle: "Откройте в веб-версии", mine: mine, onOpenWeb: onOpenWeb)
+            NativeWebFallbackCard(icon: "square.dashed", title: previewText(kind: kind, text: text), subtitle: "Откройте в приложении", mine: mine, onOpenWeb: onOpenWeb)
         }
     }
 }
@@ -775,7 +777,7 @@ private struct NativePhotoBubble: View {
             if let url = mediaURL {
                 photo(url: url)
             } else {
-                NativeWebFallbackCard(icon: "photo.fill", title: "Фото", subtitle: "Фото — откройте в веб-версии", mine: mine, onOpenWeb: onOpenWeb)
+                NativeWebFallbackCard(icon: "photo.fill", title: "Фото", subtitle: "Фото — откройте в приложении", mine: mine, onOpenWeb: onOpenWeb)
             }
         }
     }
@@ -857,7 +859,7 @@ private struct NativeFileBubble: View {
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .multilineTextAlignment(.leading)
-                    Text("Файл · открыть в веб-версии")
+                    Text("Файл")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(mine ? Color.white.opacity(0.72) : Sandi.muted)
                         .lineLimit(1)
@@ -875,7 +877,7 @@ private struct NativeFileBubble: View {
             .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
-        .accessibilityLabel("Файл \(name). Открыть в веб-версии")
+        .accessibilityLabel("Файл \(name). Открыть")
     }
 
     private var fileIcon: some View {
@@ -1035,7 +1037,7 @@ private struct NativeVoiceBubble: View {
                 Image(systemName: "waveform")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(mine ? Color.white : Sandi.accent3)
-                Text("Голосовое · открыть в вебе")
+                Text("Голосовое недоступно")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(mine ? Color.white : Sandi.text)
                     .lineLimit(1)
@@ -1047,7 +1049,7 @@ private struct NativeVoiceBubble: View {
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
-        .accessibilityLabel("Голосовое сообщение. Открыть в веб-версии")
+        .accessibilityLabel("Голосовое сообщение. Открыть")
     }
 }
 
@@ -1274,6 +1276,7 @@ struct NativeFilePicker: UIViewControllerRepresentable {
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            controller.dismiss(animated: true)
             parent.onCancel()
         }
     }
@@ -1428,7 +1431,7 @@ struct VoiceRecorderSheet: View {
         }
         if isRecording {
             return canSend
-                ? "Идёт запись. Нажмите «Отправить» — запись остановится и отправится."
+                ? "Идёт запись. Нажмите «Стоп и отправить» — запись остановится и отправится."
                 : "Идёт запись… Отправка станет доступна после первой секунды."
         }
         return ""

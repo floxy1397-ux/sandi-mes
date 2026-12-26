@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Настройки (нативные; веб — только для ещё не портированных функций)
 
@@ -8,7 +9,6 @@ struct SettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage("sandi.snow") private var snowOn = true
-    @AppStorage("sandi.fullmode") private var fullMode = false
     @AppStorage("sandi.notifySound") private var notifySound = true
     @AppStorage("sandi.notifyHaptics") private var notifyHaptics = true
 
@@ -66,39 +66,14 @@ struct SettingsView: View {
                     promoCard
                         .settingsReveal(appeared, index: 1, reduceMotion: reduceMotion)
 
-                    section("Полный режим", subtitle: "Как старая IPA — всё на одном экране") {
-                        SettingsToggleRow(icon: "rectangle.stack.fill", title: "Полный режим (старая веб-версия)", subtitle: "Все веб-функции на одном экране; выйти — «назад» в шапке", tint: Sandi.accent2, isOn: fullModeBinding)
+                    section("Сервисы", subtitle: "Звонки, истории, каналы и боты — всё нативно") {
+                        SettingsActionRow(icon: "phone.fill", title: "Звонки", subtitle: "Журнал аудио- и видеозвонков", tint: Sandi.success) { openRoot(.calls) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "safari.fill", title: "Полная версия (веб)", subtitle: "Открыть всё веб-приложение Sandi", tint: Sandi.accent3) {
-                            openWeb("Sandi · полная версия", js: nil)
-                        }
-                    }
-
-                    section("Веб-функции (пока не нативно)", subtitle: "Работают на веб-движке, как в старой версии — открываются сразу на нужном экране") {
-                        SettingsActionRow(icon: "phone.fill", title: "Звонки (журнал)", subtitle: "Аудио- и видеозвонки — из шапки чата", tint: Sandi.success) {
-                            openWeb("Звонки", js: "document.querySelector('[data-tab=\"calls\"]')?.click()")
-                        }
+                        SettingsActionRow(icon: "play.circle.fill", title: "Истории", subtitle: "Смотреть и добавлять истории", tint: Sandi.accent2) { openRoot(.stories) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "play.circle.fill", title: "Истории", subtitle: "Смотреть и добавлять истории", tint: Sandi.accent2) {
-                            openWeb("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()")
-                        }
+                        SettingsActionRow(icon: "magnifyingglass", title: "Найти канал", subtitle: "Поиск и вступление в публичные каналы", tint: Sandi.accent3) { openRoot(.channelSearch) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "paintbrush.fill", title: "Обои, тема, язык, размер текста", subtitle: "Оформление веб-версии", tint: Sandi.gold) {
-                            openWeb("Оформление", js: "openSettings({ page: true })")
-                        }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "cpu", title: "Редактор ботов", subtitle: "Создание и настройка ИИ-ботов", tint: Sandi.accent3) {
-                            openWeb("Боты", js: "openBots()")
-                        }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "cube.fill", title: "3D-подарки", subtitle: "3D-просмотр — в веб-версии", tint: Sandi.accent) {
-                            openWeb("Подарки 3D", js: nil)
-                        }
-                        Text("Всё остальное уже нативно: чаты и текст, подарки, фото/файлы/голосовые/стикеры, контакты, новый чат, группы и каналы, профиль, блокировки, ИИ-помощник, уведомления, снег, промокоды. Звонки (WebRTC), кружки (камера), истории, 3D и редактор ботов — следующие на очереди.")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(Sandi.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 4)
+                        SettingsActionRow(icon: "slider.horizontal.3", title: "Редактор ботов", subtitle: "Создание и настройка ИИ-ботов", tint: Sandi.accent) { openRoot(.botStudio) }
                     }
 
                     section("О приложении", subtitle: "Sandi для iPhone") {
@@ -107,23 +82,23 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Sandi \(SandiConfig.appVersion) (\(SandiConfig.appBuild))")
                                     .font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Sandi.text)
-                                Text("нативное приложение + веб-функции")
+                                Text("полностью нативное приложение")
                                     .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted)
                             }
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 9)
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "doc.text.fill", title: "Правила использования", tint: Sandi.gold) {
-                            openWeb("Правила", js: nil, url: SandiConfig.server + "/terms.html")
+                        SettingsActionRow(icon: "doc.text.fill", title: "Правила использования", subtitle: "Откроется в Safari", tint: Sandi.gold) {
+                            openExternal(SandiConfig.server + "/terms.html")
                         }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "hand.raised.fill", title: "Политика конфиденциальности", tint: Sandi.success) {
-                            openWeb("Политика", js: nil, url: SandiConfig.server + "/privacy.html")
+                        SettingsActionRow(icon: "hand.raised.fill", title: "Политика конфиденциальности", subtitle: "Откроется в Safari", tint: Sandi.success) {
+                            openExternal(SandiConfig.server + "/privacy.html")
                         }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "globe", title: "Сайт Sandi", tint: Sandi.accent2) {
-                            openWeb("Сайт Sandi", js: nil, url: SandiConfig.server + "/")
+                        SettingsActionRow(icon: "globe", title: "Сайт Sandi", subtitle: "Откроется в Safari", tint: Sandi.accent2) {
+                            openExternal(SandiConfig.server + "/")
                         }
                     }
 
@@ -144,7 +119,7 @@ struct SettingsView: View {
                     .sandiGlassCapsule()
                     .padding(.top, 2)
 
-                    Text("Sandi · \(SandiConfig.appVersion) · сборка Xcode 27.1 / iOS 27.1 · аккаунт и переписка на сервере")
+                    Text("Sandi · \(SandiConfig.appVersion) · сборка Xcode 26.6 / iOS 26.5 · аккаунт и переписка на сервере")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(Sandi.faint)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -176,7 +151,7 @@ struct SettingsView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Настройки").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundStyle(Sandi.text)
-                Text("Sandi \(SandiConfig.appVersion) · всё под рукой").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.faint)
+                Text("Sandi \(SandiConfig.appVersion) · всё нативно").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.faint)
             }
             Spacer(minLength: 6)
             SoftButton(title: "Готово", systemImage: "checkmark", tint: Sandi.text) { dismiss() }
@@ -295,20 +270,6 @@ struct SettingsView: View {
 
     // MARK: - Хелперы
 
-    private var fullModeBinding: Binding<Bool> {
-        Binding(
-            get: { fullMode },
-            set: { newValue in
-                guard newValue != fullMode else { return }
-                Haptics.selection()
-                fullMode = newValue
-                if newValue {
-                    // RootView переключится на полный веб-режим; закрываем лист.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { dismiss() }
-                }
-            }
-        )
-    }
 
     private func openRoot(_ modal: RootModal) {
         Haptics.light()
@@ -318,11 +279,10 @@ struct SettingsView: View {
         }
     }
 
-    private func openWeb(_ title: String, js: String?, url: String? = nil) {
-        dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            model.openWeb(title, url: url, js: js)
-        }
+    private func openExternal(_ raw: String) {
+        guard let url = URL(string: raw) else { return }
+        Haptics.light()
+        UIApplication.shared.open(url)
     }
 
     @ViewBuilder

@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Боты
 
-/// Корень вкладки «Боты»: все свои боты из `/bots`. Создание и настройка — в веб-режиме.
+/// Корень вкладки «Боты»: все свои боты из `/bots`. Создание и настройка — нативно в `BotStudioView`.
 /// NavigationStack живёт в Shell; фон `SandiBackground()` рисуем сами (как в GiftsView).
 struct BotsView: View {
     @EnvironmentObject private var model: AppModel
@@ -10,6 +10,7 @@ struct BotsView: View {
 
     /// Сколько строк уже «раскрыто» — даёт лёгкий стаггер при загрузке и дозагрузке.
     @State private var revealedCount = 0
+    @State private var showStudio = false
 
     // MARK: - Body
 
@@ -50,6 +51,9 @@ struct BotsView: View {
         }
         .onChange(of: model.bots.count) { _, _ in
             revealAll()
+        }
+        .sheet(isPresented: $showStudio) {
+            BotStudioView().environmentObject(model)
         }
     }
 
@@ -111,13 +115,13 @@ struct BotsView: View {
             EmptyStateView(
                 icon: "cpu",
                 title: "Пока нет ботов",
-                subtitle: "Создайте первого ИИ-бота Sandi в веб-режиме — он появится здесь и в чатах."
+                subtitle: "Создайте первого ИИ-бота Sandi — он появится здесь и в чатах."
             )
             VStack(spacing: 8) {
                 PrimaryButton(title: "Создать бота", systemImage: "plus") {
                     createBot()
                 }
-                Text("Создание и настройка — в веб-режиме Sandi")
+                Text("ИИ-конструктор или ручная настройка — прямо в приложении")
                     .font(.system(size: 11.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Sandi.faint)
                     .multilineTextAlignment(.center)
@@ -139,7 +143,7 @@ struct BotsView: View {
                 BotCard(
                     bot: pair.element,
                     onOpen: { openChat(pair.element) },
-                    onOpenWeb: { model.openWeb(pair.element.title) }
+                    onEdit: { showStudio = true }
                 )
                 .opacity(revealed ? 1 : 0)
                 .offset(y: revealed ? 0 : 16)
@@ -148,7 +152,7 @@ struct BotsView: View {
         }
     }
 
-    /// Подсказка под списком: новый бот создаётся в веб-режиме.
+    /// Подсказка под списком: новый бот создаётся в нативном редакторе.
     private var createHint: some View {
         VStack(spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
@@ -159,7 +163,7 @@ struct BotsView: View {
                         .foregroundStyle(Sandi.accent3)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Новый бот — в веб-режиме")
+                    Text("Новый бот — в редакторе Sandi")
                         .font(.system(size: 13.5, weight: .bold, design: .rounded))
                         .foregroundStyle(Sandi.text)
                     Text("Опишите характер и команды — Sandi соберёт ИИ-бота за вас.")
@@ -181,7 +185,8 @@ struct BotsView: View {
     // MARK: - Действия
 
     private func createBot() {
-        model.openWeb("Создать бота")
+        Haptics.light()
+        showStudio = true
     }
 
     private func openChat(_ bot: BotFull) {
@@ -210,7 +215,7 @@ struct BotsView: View {
 private struct BotCard: View {
     let bot: BotFull
     let onOpen: () -> Void
-    let onOpenWeb: () -> Void
+    let onEdit: () -> Void
 
     private var isAI: Bool { bot.ai == true }
 
@@ -250,9 +255,9 @@ private struct BotCard: View {
                 Label("Открыть чат", systemImage: "bubble.left.fill")
             }
             Button {
-                onOpenWeb()
+                onEdit()
             } label: {
-                Label("Открыть в веб-режиме", systemImage: "safari")
+                Label("Редактировать бота", systemImage: "slider.horizontal.3")
             }
         }
     }

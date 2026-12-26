@@ -61,6 +61,9 @@ struct PeerProfileView: View {
     // Ошибки действий и подтверждение выхода
     @State private var actionError: String?
     @State private var showLeaveConfirm = false
+    @State private var showEditProfile = false
+    @State private var showBotStudio = false
+    @State private var showChannelComposer = false
 
     // MARK: - Производные значения
 
@@ -305,6 +308,25 @@ struct PeerProfileView: View {
         } message: {
             Text(leaveAlertMessage)
         }
+        .sheet(isPresented: $showEditProfile) {
+            EditProfileView().environmentObject(model)
+        }
+        .sheet(isPresented: $showBotStudio) {
+            BotStudioView().environmentObject(model)
+        }
+        .sheet(isPresented: $showChannelComposer) {
+            channelComposerSheet
+        }
+    }
+
+    @ViewBuilder
+    private var channelComposerSheet: some View {
+        if case .channel(let id, _) = target {
+            ChannelPostComposer(channelId: id, channelTitle: channelTitle)
+                .environmentObject(model)
+        } else {
+            EmptyView()
+        }
     }
 
     // MARK: - Шапка листа (крестик закрытия)
@@ -477,8 +499,8 @@ struct PeerProfileView: View {
                 PeerActionButton(icon: "gift.fill", title: "Подарить", tint: Sandi.gold) {
                     openGift()
                 }
-                PeerActionButton(icon: "safari.fill", title: "Веб-режим", tint: Sandi.accent2) {
-                    openWebMode()
+                PeerActionButton(icon: "slider.horizontal.3", title: "Настроить бота", tint: Sandi.accent2) {
+                    showBotStudio = true
                 }
             }
         }
@@ -493,8 +515,8 @@ struct PeerProfileView: View {
                 PeerActionButton(icon: "person.crop.circle.fill", title: "Открыть профиль", tint: Sandi.accent2) {
                     openOwnProfile()
                 }
-                PeerActionButton(icon: "safari.fill", title: "Веб-режим Sandi", tint: Sandi.accent3) {
-                    openWebMode()
+                PeerActionButton(icon: "pencil", title: "Редактировать", tint: Sandi.accent3) {
+                    showEditProfile = true
                 }
             }
         }
@@ -515,9 +537,6 @@ struct PeerProfileView: View {
                 }
                 PeerActionButton(icon: "gift.fill", title: "Подарить", tint: Sandi.gold) {
                     openGift()
-                }
-                PeerActionButton(icon: "safari.fill", title: "Веб-режим Sandi", tint: Sandi.accent2) {
-                    openWebMode()
                 }
             }
             if blocked {
@@ -716,8 +735,8 @@ struct PeerProfileView: View {
                 ) {
                     Task { await toggleMute() }
                 }
-                PeerActionButton(icon: "safari.fill", title: "Веб-режим", tint: Sandi.accent2) {
-                    openWebMode()
+                PeerActionButton(icon: "square.and.pencil", title: "Новый пост", tint: Sandi.accent2) {
+                    showChannelComposer = true
                 }
             }
             PeerActionButton(
@@ -837,9 +856,6 @@ struct PeerProfileView: View {
             actionErrorBanner
             PrimaryButton(title: "Открыть чат", systemImage: "bubble.left.fill") {
                 openGroupChat()
-            }
-            PeerActionButton(icon: "safari.fill", title: "Веб-режим", tint: Sandi.accent2) {
-                openWebMode()
             }
             PeerActionButton(
                 icon: "rectangle.portrait.and.arrow.right",
@@ -1098,43 +1114,19 @@ struct PeerProfileView: View {
 
     private func callUser(video: Bool) {
         guard case .user(let username, _) = target else { return }
-        let m = model
-        let user = peerJSQuoted(username)
-        let button = video ? "#videoCallBtn" : "#audioCallBtn"
-        let js = "(function(){ var u=\(user); if (window.sandiOpenChat) window.sandiOpenChat(u); else if (typeof openChat==='function') openChat(u); setTimeout(function(){ document.querySelector('\(button)')?.click(); }, 1600); })()"
-        dismissThen { m.openWeb(video ? "Видеозвонок" : "Звонок", js: js) }
+        Haptics.medium()
+        dismissThen {
+            CallCenter.shared.startCall(to: username, video: video)
+        }
     }
 
     private func openGift() {
+        let user = targetUsername
         let m = model
-        let user = peerJSQuoted(targetUsername)
-        dismissThen { m.openWeb("Подарок", js: "openGifts(\(user))") }
-    }
-
-    private func openWebMode() {
-        let m = model
-        switch target {
-        case .user(let username, _):
-            if isBot {
-                let user = peerJSQuoted(username)
-                dismissThen {
-                    m.openWeb("Бот", js: "window.sandiOpenChat ? window.sandiOpenChat(\(user)) : openChat(\(user))")
-                }
-            } else if isSelf {
-                dismissThen {
-                    m.openWeb("Профиль", js: "(function(){ try { openProfile(); } catch(e) {} })()")
-                }
-            } else {
-                dismissThen { m.openWeb("Sandi") }
-            }
-        case .channel(let id, _):
-            dismissThen {
-                m.openWeb("Канал", js: "window.sandiOpenChat ? window.sandiOpenChat('#c\(id)') : openChat('#c\(id)')")
-            }
-        case .group(let id, _):
-            dismissThen {
-                m.openWeb("Группа", js: "openChat('#g\(id)')")
-            }
+        dismissThen {
+            m.giftRecipientHint = user
+            m.popToRoot()
+            withAnimation(Motion.tab) { m.tab = .gifts }
         }
     }
 

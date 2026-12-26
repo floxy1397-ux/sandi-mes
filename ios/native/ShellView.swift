@@ -6,7 +6,6 @@ import UIKit
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage("sandi.snow") private var snowOn = true
-    @AppStorage("sandi.fullmode") private var fullMode = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -24,6 +23,7 @@ struct RootView: View {
                 .animation(Motion.appear, value: model.toast)
                 .allowsHitTesting(false)
         }
+        .overlay { CallOverlayHost() }
         .preferredColorScheme(.dark)
         .sheet(item: $model.rootModal) { modal in
             rootModalView(modal)
@@ -45,6 +45,10 @@ struct RootView: View {
         case .notifications: NotificationsView()
         case .blocked: BlockedView()
         case .editProfile: EditProfileView()
+        case .stories: StoriesView()
+        case .calls: CallsHistoryView()
+        case .channelSearch: ChannelSearchView()
+        case .botStudio: BotStudioView()
         }
     }
 
@@ -58,9 +62,6 @@ struct RootView: View {
             OfflineView()
         } else if model.needUsername {
             LoginView()
-        } else if fullMode {
-            // «Полная версия» — старый режим IPA: всё веб-приложение Sandi (звонки, истории, настройки, ИИ и т.д.).
-            WebScreen(target: WebTarget(url: SandiConfig.webApp, title: "Sandi · полная версия"), isRoot: true)
         } else {
             ShellView()
         }
@@ -171,8 +172,6 @@ struct ShellView: View {
             ChatScreenView(target: target)
         case .gift(let id):
             GiftDetailView(giftId: id)
-        case .web(let target):
-            WebScreen(target: target)
         }
     }
 }

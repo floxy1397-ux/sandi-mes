@@ -32,7 +32,7 @@ struct ChatListView: View {
                     EmptyStateView(
                         icon: search.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass",
                         title: search.isEmpty ? "Пока нет чатов" : "Ничего не найдено",
-                        subtitle: search.isEmpty ? "Напишите кому-нибудь в веб-версии — или создайте бота во вкладке «Боты»." : "Попробуйте изменить запрос."
+                        subtitle: search.isEmpty ? "Начните новый чат — или создайте бота во вкладке «Боты»." : "Попробуйте изменить запрос."
                     )
                     .padding(.top, 30)
                 } else {
@@ -54,9 +54,6 @@ struct ChatListView: View {
                                         Task { await model.markRead(entry.target) }
                                     } label: { Label("Отметить прочитанным", systemImage: "checkmark.circle") }
                                 }
-                                Button {
-                                    model.openWeb(entry.title)
-                                } label: { Label("Открыть в веб-версии", systemImage: "safari") }
                             }
                             .opacity(reduceMotion ? 1 : 1)
                             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -108,6 +105,14 @@ struct ChatListView: View {
                 BlockedView().environmentObject(model)
             case .editProfile:
                 EditProfileView().environmentObject(model)
+            case .stories:
+                StoriesView().environmentObject(model)
+            case .calls:
+                CallsHistoryView().environmentObject(model)
+            case .channelSearch:
+                ChannelSearchView().environmentObject(model)
+            case .botStudio:
+                BotStudioView().environmentObject(model)
             }
         }
         .task {
@@ -133,6 +138,9 @@ struct ChatListView: View {
             Button { activeSheet = .createGroup } label: { Label("Новая группа", systemImage: "person.3.fill") }
             Button { activeSheet = .createChannel } label: { Label("Новый канал", systemImage: "megaphone.fill") }
             Button { activeSheet = .contacts } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
+            Button { activeSheet = .stories } label: { Label("Истории", systemImage: "play.circle.fill") }
+            Button { activeSheet = .channelSearch } label: { Label("Найти канал", systemImage: "magnifyingglass") }
+            Button { activeSheet = .calls } label: { Label("Звонки", systemImage: "phone.fill") }
             Button { activeSheet = .ai } label: { Label("ИИ-помощник", systemImage: "sparkles") }
             Button { activeSheet = .notifications } label: { Label("Уведомления", systemImage: "bell.fill") }
             Button { activeSheet = .blocked } label: { Label("Заблокированные", systemImage: "hand.raised.fill") }
@@ -140,9 +148,9 @@ struct ChatListView: View {
                 Haptics.selection()
                 withAnimation(Motion.tab) { model.tab = .bots }
             } label: { Label("Боты", systemImage: "cpu") }
+            Button { activeSheet = .botStudio } label: { Label("Редактор ботов", systemImage: "slider.horizontal.3") }
             Divider()
             Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
-            Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (веб)", systemImage: "rectangle.stack.fill") }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .bold))
@@ -309,7 +317,7 @@ struct ChatRow: View {
 private enum ListSheet: Identifiable {
     case settings
     case profile(PeerTarget)
-    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile
+    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile, stories, calls, channelSearch, botStudio
 
     var id: String {
         switch self {
@@ -323,6 +331,10 @@ private enum ListSheet: Identifiable {
         case .notifications: return "notifications"
         case .blocked: return "blocked"
         case .editProfile: return "editProfile"
+        case .stories: return "stories"
+        case .calls: return "calls"
+        case .channelSearch: return "channelSearch"
+        case .botStudio: return "botStudio"
         }
     }
 }

@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     @Published var botsLoading = false
     @Published var notices: [InAppNotice] = []
     @Published var rootModal: RootModal?
+    /// Подсказка, кому подарить подарок (из профиля собеседника).
+    @Published var giftRecipientHint: String?
 
     @Published var toast: ToastMessage?
     @Published var offlineError: String?
@@ -80,8 +82,6 @@ final class AppModel: ObservableObject {
             let isSelf = chat == me?.username
             let title = isSelf ? "Избранное" : chat
             self.path = [.chat(ChatTarget(kind: .dm(chat), title: title, subtitle: isSelf ? "Заметки и сохранённое" : "Sandi"), zoom: false)]
-        } else if env["SANDI_QA_WEB"] == "1" {
-            self.path = [.web(WebTarget(url: SandiConfig.webApp, title: "Веб-версия"))]
         }
     }
     #endif
@@ -147,15 +147,6 @@ final class AppModel: ObservableObject {
         push(.chat(target, zoom: false))
     }
 
-    func openWeb(_ title: String, url: String? = nil, js: String? = nil) {
-        push(.web(WebTarget(url: url ?? SandiConfig.webApp, title: title, js: js)))
-    }
-
-    /// Открыть конкретную функцию веб-версии (звонки, истории, ИИ, настройки, вложения и т.п.).
-    func openWebFeature(_ title: String, js: String) {
-        openWeb(title, js: js)
-    }
-
     /// Промокод: нативно, без веба. Возвращает (успех, сообщение).
     func redeemPromo(_ code: String) async -> (Bool, String) {
         guard let token else { return (false, "Нужно войти") }
@@ -176,12 +167,14 @@ final class AppModel: ObservableObject {
 
     func bootstrap() async {
         guard let t = token, !t.isEmpty else {
+            CallCenter.shared.configure(token: nil, myUsername: nil)
             bootstrapped = true
             return
         }
         do {
             let m: Me = try await API.request("GET", "/me", token: t)
             me = m
+            CallCenter.shared.configure(token: t, myUsername: m.username)
             await loadAll()
         } catch let e as APIError {
             if e.status == 401 {
@@ -212,6 +205,7 @@ final class AppModel: ObservableObject {
         me = m
         needUsername = (m.username == nil || m.username == "")
         authError = nil
+        CallCenter.shared.configure(token: r.token, myUsername: m.username)
         if !needUsername {
             await loadAll()
         }
@@ -284,6 +278,7 @@ final class AppModel: ObservableObject {
 
     func logout() {
         let t = token
+        CallCenter.shared.disconnect()
         token = nil
         me = nil
         path.removeAll()
@@ -582,7 +577,7 @@ final class AppModel: ObservableObject {
             touchChat(target, text: trimmed, kind: "text", time: m.sentAt, fromMe: true)
             return msg
         case .channel:
-            throw APIError(message: "Публикация в канале — в веб-версии", status: nil)
+            throw APIError(message: "Публикация в канале — через «Написать пост»", status: nil)
         }
     }
 

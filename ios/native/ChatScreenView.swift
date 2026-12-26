@@ -16,6 +16,8 @@ struct ChatScreenView: View {
     @State private var activeSheet: ChatSheet?
     @State private var photoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
+    @State private var videoItem: PhotosPickerItem?
+    @State private var showVideoPicker = false
     @State private var showFileImporter = false
     @State private var mediaBusy = false
     @FocusState private var composerFocused: Bool
@@ -75,10 +77,14 @@ struct ChatScreenView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         switch kind {
                         case "photo": showPhotoPicker = true
+                        case "video": showVideoPicker = true
                         case "file": showFileImporter = true
                         case "voice": activeSheet = .voice
                         case "sticker": activeSheet = .stickers
-                        default: attachAction(kind)
+                        case "circle": activeSheet = .circle
+                        case "dictate": activeSheet = .dictate
+                        case "cmd": activeSheet = .botCommands
+                        default: break
                         }
                     }
                 }
@@ -93,12 +99,53 @@ struct ChatScreenView: View {
                     activeSheet = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { sendSticker(emoji) }
                 }
+            case .circle:
+                CircleRecorderSheet { url, secs in
+                    activeSheet = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sendCircleFile(url, secs) }
+                }
+            case .dictate:
+                DictationSheet { dict in
+                    let piece = dict.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !piece.isEmpty else { return }
+                    if text.isEmpty { text = piece } else { text += (text.hasSuffix(" ") ? "" : " ") + piece }
+                    composerFocused = true
+                }
+                .environmentObject(model)
+            case .botCommands:
+                BotCommandsSheet(username: target.dmUsername ?? "", title: target.title) { cmd in
+                    sendCommand(cmd)
+                }
+                .environmentObject(model)
+            case .channelCompose:
+                if case .channel(let id, _) = target.kind {
+                    ChannelPostComposer(channelId: id, channelTitle: target.title)
+                        .environmentObject(model)
+                }
+            case .channelPost(let pid):
+                if case .channel(let id, _) = target.kind {
+                    ChannelPostDetailView(channelId: id, postId: pid, channelTitle: target.title)
+                        .environmentObject(model)
+                }
+            case .stories:
+                StoriesView().environmentObject(model)
+            case .calls:
+                CallsHistoryView().environmentObject(model)
+            case .channelSearch:
+                ChannelSearchView().environmentObject(model)
+            case .botStudio:
+                BotStudioView().environmentObject(model)
             }
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             handlePhotoItem(item)
+        }
+        .photosPicker(isPresented: $showVideoPicker, selection: $videoItem, matching: .videos)
+        .onChange(of: videoItem) { _, item in
+            guard let item else { return }
+            handleVideoItem(item)
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             switch result {
@@ -133,7 +180,7 @@ struct ChatScreenView: View {
             EmptyStateView(
                 icon: isChannel ? "megaphone" : "bubble.left.and.text.bubble.right",
                 title: isChannel ? "Пока нет постов" : "Начните переписку",
-                subtitle: isChannel ? "Посты канала появятся здесь. Публикация и комментарии — в веб-версии." : "Напишите первое сообщение — оно появится здесь."
+                subtitle: isChannel ? "Посты канала появятся здесь. Публикация, реакции и комментарии — прямо в приложении." : "Напишите первое сообщение — оно появится здесь."
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -166,7 +213,7 @@ struct ChatScreenView: View {
                             onOpenGift: { giftId in
                                 if !giftId.isEmpty { model.push(.gift(giftId)) }
                             },
-                            onOpenWeb: { model.openWeb(target.title) },
+                            onOpenPost: { pid in activeSheet = .channelPost(pid) },
                             onTapAuthor: { name in
                                 activeSheet = .profile(.user(username: name, title: name))
                             }
@@ -242,7 +289,7 @@ struct ChatScreenView: View {
 
             if let dm = target.dmUsername, target.subtitle != "бот" {
                 GlassIconButton(systemName: "phone.fill", size: 42) {
-                    callWeb(dm, video: false)
+                    callNative(dm, video: false)
                 }
                 .accessibilityLabel("Позвонить")
             }
@@ -250,21 +297,25 @@ struct ChatScreenView: View {
             Menu {
                 Button { openProfileSheet() } label: { Label("Профиль", systemImage: "person.crop.circle") }
                 if let dm = target.dmUsername, target.subtitle != "бот" {
-                    Button { callWeb(dm, video: false) } label: { Label("Аудиозвонок", systemImage: "phone.fill") }
-                    Button { callWeb(dm, video: true) } label: { Label("Видеозвонок", systemImage: "video.fill") }
+                    Button { callNative(dm, video: false) } label: { Label("Аудиозвонок", systemImage: "phone.fill") }
+                    Button { callNative(dm, video: true) } label: { Label("Видеозвонок", systemImage: "video.fill") }
                 }
                 Divider()
                 Button { Task { await poll() } } label: { Label("Обновить", systemImage: "arrow.clockwise") }
-                Button { openWebInChat("") } label: { Label("Открыть чат в веб-режиме", systemImage: "safari") }
                 Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
                 Button { activeSheet = .contacts } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
+                Button { activeSheet = .stories } label: { Label("Истории", systemImage: "play.circle.fill") }
                 Button { activeSheet = .ai } label: { Label("ИИ-помощник", systemImage: "sparkles") }
                 Button { activeSheet = .notifications } label: { Label("Уведомления", systemImage: "bell.fill") }
+                Button { activeSheet = .calls } label: { Label("Звонки", systemImage: "phone.fill") }
                 Button { activeSheet = .editProfile } label: { Label("Редактировать профиль", systemImage: "person.crop.circle") }
-                Button { model.openWebFeature("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()") } label: { Label("Истории (веб)", systemImage: "play.circle.fill") }
-                Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (как раньше)", systemImage: "rectangle.stack.fill") }
                 if isChannel {
-                    Button { openWebInChat("") } label: { Label("Публикация и комментарии", systemImage: "square.and.pencil") }
+                    Button { activeSheet = .channelCompose } label: { Label("Написать пост", systemImage: "square.and.pencil") }
+                    Button { activeSheet = .channelSearch } label: { Label("Найти канал", systemImage: "magnifyingglass") }
+                }
+                if target.subtitle == "бот" {
+                    Button { activeSheet = .botCommands } label: { Label("Команды бота", systemImage: "terminal.fill") }
+                    Button { activeSheet = .botStudio } label: { Label("Редактор ботов", systemImage: "slider.horizontal.3") }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -339,7 +390,7 @@ struct ChatScreenView: View {
                 Button {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trimmed.isEmpty {
-                        // Микрофон: голосовые/кружки/набор голосом — в листе вложений (веб-движок, как в старой версии).
+                        // Микрофон: голосовые, кружки, набор голосом и стикеры — в листе вложений.
                         activeSheet = .attach
                     } else {
                         sendText()
@@ -376,23 +427,45 @@ struct ChatScreenView: View {
 
     private var channelFooter: some View {
         HStack(spacing: 8) {
-            Image(systemName: "megaphone.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Sandi.muted)
-            Text("Публикация и комментарии — в веб-версии")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(Sandi.muted)
-            Spacer(minLength: 4)
-            Button("Открыть") {
+            Button {
                 Haptics.light()
-                openWebInChat("")
+                activeSheet = .channelCompose
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "square.and.pencil").font(.system(size: 13, weight: .bold))
+                    Text("Написать пост").font(.system(size: 14, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(Capsule().fill(Sandi.accentGradient))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                .contentShape(Capsule())
             }
-            .font(.system(size: 13, weight: .bold, design: .rounded))
-            .foregroundStyle(Sandi.accent3)
+            .buttonStyle(PressScaleStyle(scale: 0.97))
+
+            Button {
+                Haptics.light()
+                activeSheet = .channelSearch
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Sandi.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .sandiGlass(Circle(), interactive: true)
+            }
+            .buttonStyle(PressScaleStyle(scale: 0.94))
+            .accessibilityLabel("Найти канал")
         }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        .sandiGlassCapsule()
         .padding(.horizontal, 10)
+        .padding(.top, 4)
         .padding(.bottom, 6)
+        .background(
+            LinearGradient(colors: [Sandi.bg.opacity(0), Sandi.bg.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        )
     }
 
     // MARK: - Загрузка/отправка
@@ -462,7 +535,7 @@ struct ChatScreenView: View {
         }
     }
 
-    // MARK: - Профиль, звонок, вложения (веб-движок старой версии)
+    // MARK: - Профиль и звонки
 
     private func openProfileSheet() {
         switch target.kind {
@@ -475,81 +548,9 @@ struct ChatScreenView: View {
         }
     }
 
-    private var webChatKey: String {
-        switch target.kind {
-        case .dm(let u): return u
-        case .group(let id): return "#g\(id)"
-        case .channel(let id): return "#c\(id)"
-        }
-    }
-
-    /// Надёжный JS: дождаться загрузки `me`/`chats`, открыть нужный чат (при необходимости добавив временный),
-    /// дождаться `current`, затем — при необходимости SignalR и нужной кнопки — выполнить действие.
-    private func openWebInChat(_ action: String, waitFor: String = "", needsHub: Bool = false) {
-        let rawKey = webChatKey
-        let key = rawKey.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
-        let hubWait = needsHub ? "await until(function(){ return typeof hub !== 'undefined' && hub && hub.state === 'Connected'; }, 15000);" : ""
-        let waitJS = waitFor.isEmpty ? "" : "await until(function(){ return \(waitFor); }, 9000);"
-        let actionJS = action.isEmpty ? "" : "await new Promise(function(r){ setTimeout(r, 450); }); \(action);"
-        let js = """
-        (async function(){
-          var until = function(fn, ms){ ms = ms || 15000; return new Promise(function(r){ var t = Date.now(); (function p(){ var ok = false; try { ok = !!fn(); } catch(e) {} if (ok) r(1); else if (Date.now() - t > ms) r(0); else setTimeout(p, 90); })(); }); };
-          await until(function(){ return typeof openChat === 'function' && typeof me !== 'undefined' && me && typeof chats !== 'undefined' && chats && chats.size > 0; }, 15000);
-          var k = '\(key)';
-          try { if (chats && !chats.has(k)) { chats.set(k, { key: k, type: k.charAt(0) === '#' ? (k.charAt(1) === 'g' ? 'group' : 'channel') : 'user', username: k.charAt(0) === '#' ? k : k, title: k.charAt(0) === '#' ? k : k, preview: '', lastAt: null, temp: true }); } } catch(e) {}
-          try { openChat(k); } catch(e) {}
-          await until(function(){ return typeof current !== 'undefined' && current && current.key === k; }, 12000);
-          \(hubWait)
-          \(waitJS)
-          \(actionJS)
-        })()
-        """
-        model.openWeb(target.title, js: js)
-    }
-
-    private func attachAction(_ kind: String) {
-        switch kind {
-        case "file":
-            openWebInChat("document.querySelector('#fileBtn').click()",
-                          waitFor: "document.querySelector('#fileBtn') && !document.querySelector('#fileBtn').classList.contains('hidden')")
-        case "voice":
-            openWebInChat("document.querySelector('#sendBtn').click()",
-                          waitFor: "document.querySelector('#input') !== null")
-        case "circle":
-            openWebInChat("document.querySelector('#circleBtn').click()",
-                          waitFor: "document.querySelector('#circleBtn') !== null")
-        case "dictate":
-            openWebInChat("document.querySelector('#dictateBtn').click()",
-                          waitFor: "document.querySelector('#dictateBtn') !== null")
-        case "sticker":
-            openWebInChat("document.querySelector('#stickerBtn').click()",
-                          waitFor: "document.querySelector('#stickerBtn') !== null")
-        case "cmd":
-            openWebInChat("document.querySelector('#cmdBtn').click()",
-                          waitFor: "document.querySelector('#cmdBtn') && !document.querySelector('#cmdBtn').classList.contains('hidden')")
-        default:
-            openWebInChat("")
-        }
-    }
-
-    private func callWeb(_ username: String, video: Bool) {
-        let u = username.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
-        let btn = video ? "#videoCallBtn" : "#audioCallBtn"
-        let js = """
-        (async function(){
-          var until = function(fn, ms){ ms = ms || 15000; return new Promise(function(r){ var t = Date.now(); (function p(){ var ok = false; try { ok = !!fn(); } catch(e) {} if (ok) r(1); else if (Date.now() - t > ms) r(0); else setTimeout(p, 90); })(); }); };
-          await until(function(){ return typeof openChat === 'function' && typeof me !== 'undefined' && me && typeof chats !== 'undefined' && chats && chats.size > 0; }, 15000);
-          var u = '\(u)';
-          try { if (chats && !chats.has(u)) { chats.set(u, { key: u, type: 'user', username: u, title: u, preview: '', lastAt: null, temp: true }); } } catch(e) {}
-          try { openChat(u); } catch(e) {}
-          await until(function(){ return typeof current !== 'undefined' && current && current.key === u; }, 12000);
-          await until(function(){ return typeof hub !== 'undefined' && hub && hub.state === 'Connected'; }, 15000);
-          await until(function(){ return document.querySelector('\(btn)') !== null; }, 9000);
-          await new Promise(function(r){ setTimeout(r, 500); });
-          document.querySelector('\(btn)')?.click();
-        })()
-        """
-        model.openWeb(video ? "Видеозвонок" : "Звонок", js: js)
+    private func callNative(_ username: String, video: Bool) {
+        Haptics.medium()
+        CallCenter.shared.startCall(to: username, video: video)
     }
 
     // MARK: - Нативные вложения (фото, файл, голосовое, стикер)
@@ -649,6 +650,74 @@ struct ChatScreenView: View {
         }
     }
 
+    private func handleVideoItem(_ item: PhotosPickerItem) {
+        Task { @MainActor in
+            videoItem = nil
+            guard let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty else {
+                model.showToast("Не удалось прочитать видео", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                return
+            }
+            if data.count > 60 * 1024 * 1024 {
+                model.showToast("Видео больше 60 МБ", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                return
+            }
+            let type = item.supportedContentTypes.first
+            let ext = type?.preferredFilenameExtension ?? "mov"
+            let mime = type?.preferredMIMEType ?? "video/quicktime"
+            sendVideo(data, name: "video.\(ext)", mime: mime)
+        }
+    }
+
+    private func sendVideo(_ data: Data, name: String, mime: String) {
+        guard !mediaBusy else { return }
+        mediaBusy = true
+        Haptics.medium()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendNativeVideo(data: data, filename: name, mime: mime, to: target)
+                mediaBusy = false
+                appendSent(m)
+            } catch {
+                mediaBusy = false
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить видео", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+        }
+    }
+
+    private func sendCircleFile(_ url: URL, _ seconds: Int) {
+        guard !mediaBusy else { return }
+        mediaBusy = true
+        Haptics.medium()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendNativeCircle(fileURL: url, seconds: max(1, seconds), to: target)
+                mediaBusy = false
+                appendSent(m)
+            } catch {
+                mediaBusy = false
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить кружок", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func sendCommand(_ cmd: String) {
+        let raw = cmd.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        Haptics.medium()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendText(raw, to: target)
+                appendSent(m)
+            } catch {
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить команду", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+        }
+    }
+
     private func appendSent(_ m: ChatMessage) {
         if reduceMotion {
             messages.append(m)
@@ -708,7 +777,7 @@ struct MessageRow: View {
     let token: String?
     let reduceMotion: Bool
     let onOpenGift: (String) -> Void
-    let onOpenWeb: () -> Void
+    let onOpenPost: (Int64) -> Void
     let onTapAuthor: (String) -> Void
 
     private var mine: Bool { message.mine }
@@ -748,9 +817,6 @@ struct MessageRow: View {
                                 Haptics.light()
                             } label: { Label("Копировать текст", systemImage: "doc.on.doc") }
                         }
-                        Button {
-                            onOpenWeb()
-                        } label: { Label("Открыть в веб-версии", systemImage: "safari") }
                     }
                 HStack(spacing: 4) {
                     Text(Fmt.messageTime(message.sentAt))
@@ -774,8 +840,10 @@ struct MessageRow: View {
     private var bubbleContent: some View {
         if let g = parsedGift {
             GiftBubble(gift: g, mine: mine, onOpen: { onOpenGift(g.giftId) })
-        } else if ["photo", "file", "voice", "sticker", "video", "circle"].contains(message.kind) {
-            NativeMediaContent(kind: message.kind, text: message.text, mine: mine, token: token, onOpenWeb: onOpenWeb)
+        } else if message.kind == "circle" || message.kind == "video" {
+            NativePlayableVideo(kind: message.kind, text: message.text, mine: mine, token: token)
+        } else if ["photo", "file", "voice", "sticker"].contains(message.kind) {
+            NativeMediaContent(kind: message.kind, text: message.text, mine: mine, token: token, onOpenWeb: {})
         } else if isText {
             Text(message.text)
                 .font(.system(size: 16, weight: .regular, design: .rounded))
@@ -805,16 +873,14 @@ struct MessageRow: View {
                     Text(previewText(kind: message.kind, text: message.text))
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(mine ? Color.white : Sandi.text)
-                        .lineLimit(1)
-                    Text("Открыть в веб-версии").font(.system(size: 11, weight: .medium, design: .rounded))
+                        .lineLimit(2)
+                    Text("Вложение").font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(mine ? Color.white.opacity(0.75) : Sandi.muted)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(mine ? AnyShapeStyle(Sandi.bubbleOut) : AnyShapeStyle(Color.white.opacity(0.082))))
             .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7))
-            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .onTapGesture { onOpenWeb() }
         }
     }
 
@@ -827,6 +893,10 @@ struct MessageRow: View {
             }
             if let g = parsedGift {
                 GiftBubble(gift: g, mine: false, onOpen: { onOpenGift(g.giftId) })
+            } else if message.kind == "circle" || message.kind == "video" {
+                NativePlayableVideo(kind: message.kind, text: message.text, mine: false, token: token)
+            } else if ["photo", "file", "voice", "sticker"].contains(message.kind) {
+                NativeMediaContent(kind: message.kind, text: message.text, mine: false, token: token, onOpenWeb: {})
             } else if isText {
                 Text(message.text)
                     .font(.system(size: 16, weight: .regular, design: .rounded))
@@ -838,7 +908,6 @@ struct MessageRow: View {
                     Image(systemName: mediaIcon(message.kind)).foregroundStyle(Sandi.accent3)
                     Text(previewText(kind: message.kind, text: message.text)).font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.text)
                     Spacer(minLength: 0)
-                    Button("Открыть") { onOpenWeb() }.font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Sandi.accent3)
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.06)))
@@ -849,6 +918,11 @@ struct MessageRow: View {
                     Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy))
                 }
                 Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 10, weight: .bold))
+                    Text("Реакции и комментарии").font(.system(size: 10.5, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(Sandi.accent3)
             }
             .font(.system(size: 10.5, weight: .medium, design: .rounded))
             .foregroundStyle(Sandi.faint)
@@ -860,6 +934,23 @@ struct MessageRow: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 0.7))
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onTapGesture {
+            Haptics.light()
+            onOpenPost(message.id)
+        }
+        .contextMenu {
+            Button {
+                Haptics.light()
+                onOpenPost(message.id)
+            } label: { Label("Реакции и комментарии", systemImage: "bubble.left.and.bubble.right.fill") }
+            if isText {
+                Button {
+                    UIPasteboard.general.string = message.text
+                    Haptics.light()
+                } label: { Label("Копировать текст", systemImage: "doc.on.doc") }
+            }
+        }
     }
 
     private func mediaIcon(_ kind: String) -> String {
@@ -978,6 +1069,15 @@ private enum ChatSheet: Identifiable {
     case ai
     case notifications
     case editProfile
+    case circle
+    case dictate
+    case botCommands
+    case channelCompose
+    case channelPost(Int64)
+    case stories
+    case calls
+    case channelSearch
+    case botStudio
 
     var id: String {
         switch self {
@@ -990,6 +1090,15 @@ private enum ChatSheet: Identifiable {
         case .ai: return "ai"
         case .notifications: return "notifications"
         case .editProfile: return "editProfile"
+        case .circle: return "circle"
+        case .dictate: return "dictate"
+        case .botCommands: return "botCommands"
+        case .channelCompose: return "channelCompose"
+        case .channelPost(let pid): return "channelPost:" + String(pid)
+        case .stories: return "stories"
+        case .calls: return "calls"
+        case .channelSearch: return "channelSearch"
+        case .botStudio: return "botStudio"
         }
     }
 }
@@ -1006,27 +1115,28 @@ private struct ChatAttachSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Вложения").font(.system(size: 22, weight: .heavy, design: .rounded)).foregroundStyle(Sandi.text)
-                    Text("Фото, голосовые, кружки и стикеры").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.muted)
+                    Text("Фото, видео, голосовые, кружки и стикеры").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.muted)
                 }
                 Spacer()
             }
             .padding(.top, 8)
 
             VStack(spacing: 8) {
-                row("photo.on.rectangle.angled", "Фото", "Выбрать из галереи — нативно", Sandi.accent3, "photo")
-                row("doc.fill", "Файл", "Документ до 100 МБ — нативно", Sandi.accent, "file")
-                row("waveform", "Голосовое сообщение", "Записать и отправить — нативно", Sandi.accent2, "voice")
-                row("face.smiling.fill", "Стикеры", "Отправить эмодзи — нативно", Sandi.gold, "sticker")
+                row("photo.on.rectangle.angled", "Фото", "Выбрать из галереи", Sandi.accent3, "photo")
+                row("video.fill", "Видео", "Ролик из галереи до 60 МБ", Sandi.accent, "video")
+                row("doc.fill", "Файл", "Документ до 100 МБ", Sandi.accent, "file")
+                row("waveform", "Голосовое сообщение", "Записать и отправить", Sandi.accent2, "voice")
                 if !isBot {
-                    row("video.circle.fill", "Кружок", "Короткое видео с камеры — веб-режим", Sandi.muted, "circle")
+                    row("video.circle.fill", "Кружок", "Короткое видео с камеры", Sandi.accent2, "circle")
                 }
+                row("mic.badge.plus", "Набор голосом", "Сказать — Sandi напишет", Sandi.success, "dictate")
+                row("face.smiling.fill", "Стикеры", "Отправить эмодзи", Sandi.gold, "sticker")
                 if isBot {
-                    row("terminal.fill", "Команды бота", "Список команд — веб-режим", Sandi.muted, "cmd")
+                    row("terminal.fill", "Команды бота", "Список команд этого бота", Sandi.accent3, "cmd")
                 }
-                row("safari.fill", "Открыть чат в веб-режиме", "Все функции как раньше", Sandi.muted, "web")
             }
 
-            Text("Фото, файлы, голосовые и стикеры отправляются нативно. Кружок и команды бота — в веб-режиме, как в старой версии. Чат откроется сразу на нужном действии.")
+            Text("Всё отправляется нативно, без веб-режима: фото, видео, файлы, голосовые, кружки, стикеры и набор голосом.")
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                 .foregroundStyle(Sandi.faint)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1038,7 +1148,7 @@ private struct ChatAttachSheet: View {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sandi.bg)
-        .presentationDetents([.height(540), .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 

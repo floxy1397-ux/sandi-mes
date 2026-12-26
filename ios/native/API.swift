@@ -381,12 +381,11 @@ struct ChatMessage: Identifiable, Equatable {
 enum Route: Hashable {
     case chat(ChatTarget, zoom: Bool)
     case gift(String)
-    case web(WebTarget)
 }
 
 /// Экраны, которые можно открыть из любого места (в т.ч. из настроек) поверх корня.
 enum RootModal: Identifiable, Hashable {
-    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile
+    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile, stories, calls, channelSearch, botStudio
 
     var id: String {
         switch self {
@@ -398,6 +397,10 @@ enum RootModal: Identifiable, Hashable {
         case .notifications: return "notifications"
         case .blocked: return "blocked"
         case .editProfile: return "editProfile"
+        case .stories: return "stories"
+        case .calls: return "calls"
+        case .channelSearch: return "channelSearch"
+        case .botStudio: return "botStudio"
         }
     }
 }
@@ -408,14 +411,6 @@ struct InAppNotice: Identifiable, Equatable {
     let text: String
     let date: Date
     let target: ChatTarget?
-}
-
-struct WebTarget: Hashable {
-    let url: String
-    let title: String
-    /// Необязательная JS-команда, которая выполнится в веб-приложении после загрузки
-    /// (например, `openSettings({ page: true })` или клик по `#aiBtn`).
-    var js: String? = nil
 }
 
 struct PromoResponse: Decodable {

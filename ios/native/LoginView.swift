@@ -283,7 +283,7 @@ struct LoginView: View {
                 AppLogo(size: 78).padding(.top, 36)
                 Text("Придумайте имя").font(.system(size: 28, weight: .heavy, design: .rounded))
                     .foregroundStyle(Sandi.text).padding(.top, 16)
-                Text("Это ваш @username в Sandi. Его увидят собеседники; позже его можно сменить в веб-версии.")
+                Text("Это ваш @username в Sandi. Его увидят собеседники; позже его можно сменить в настройках профиля.")
                     .font(.system(size: 14, weight: .medium, design: .rounded))
                     .foregroundStyle(Sandi.muted)
                     .multilineTextAlignment(.center)

@@ -1253,6 +1253,7 @@ struct GiftDetailView: View {
     @State private var sendError: String? = nil
     @State private var didAttempt = false
     @State private var showConfetti = false
+    @State private var show3D = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -1268,6 +1269,9 @@ struct GiftDetailView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { await prepare() }
+        .sheet(isPresented: $show3D) {
+            Gift3DView(giftId: giftId).environmentObject(model)
+        }
         .sheet(isPresented: $pickerPresented) {
             RecipientPickerSheet(
                 recipients: recipients,
@@ -1377,6 +1381,27 @@ struct GiftDetailView: View {
             VStack(spacing: 14) {
                 GiftHeroCard(gift: gift)
                     .padding(.horizontal, 18)
+                Button {
+                    Haptics.medium()
+                    show3D = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cube.transparent.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Sandi.accent3)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("3D-просмотр").font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(Sandi.text)
+                            Text("Поверните подарок пальцем — нативно, без веба").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Sandi.faint)
+                    }
+                    .padding(.horizontal, 13).padding(.vertical, 10)
+                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+                .buttonStyle(PressScaleStyle(scale: 0.98))
+                .sandiGlassCard(radius: 20)
+                .padding(.horizontal, 18)
                 valueSection(for: gift)
                 recipientSection
                     .padding(.horizontal, 18)
@@ -1692,6 +1717,12 @@ struct GiftDetailView: View {
         didAttempt = true
         if model.chats.isEmpty {
             await model.refreshChats()
+        }
+        if selectedRecipient == nil, let hint = model.giftRecipientHint, !hint.isEmpty {
+            if let match = recipients.first(where: { $0.username.lowercased() == hint.lowercased() }) {
+                selectedRecipient = match
+            }
+            model.giftRecipientHint = nil
         }
     }
 

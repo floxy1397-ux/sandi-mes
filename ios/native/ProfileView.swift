@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Профиль
 
@@ -14,6 +15,9 @@ struct ProfileView: View {
     @State private var showLogoutConfirm = false
     @State private var showSettings = false
     @State private var showEditProfile = false
+    @State private var showDeleteConfirm = false
+    @State private var deleteWord = ""
+    @State private var deleteBusy = false
 
     // MARK: - Производные значения
 
@@ -116,6 +120,17 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showEditProfile) {
             EditProfileView().environmentObject(model)
+        }
+        .alert("Удалить аккаунт?", isPresented: $showDeleteConfirm) {
+            TextField("Введите УДАЛИТЬ", text: $deleteWord)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            Button("Удалить навсегда", role: .destructive) {
+                Task { await deleteAccount() }
+            }
+            Button("Отмена", role: .cancel) { deleteWord = "" }
+        } message: {
+            Text("Аккаунт, переписка, подарки и боты будут удалены безвозвратно. Для подтверждения введите слово УДАЛИТЬ.")
         }
         .onAppear {
             if !appeared { appeared = true }
@@ -328,14 +343,14 @@ struct ProfileView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Sandi.accent3)
                     .padding(.top, 1)
-                Text("Юзернейм не задан. Придумайте его в веб-версии Sandi — по нему вас будут находить друзья.")
+                Text("Юзернейм не задан. Придумайте его в настройках профиля — по нему вас будут находить друзья.")
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Sandi.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             SoftButton(title: "Придумать юзернейм", systemImage: "at") {
-                model.openWeb("Профиль")
+                showEditProfile = true
             }
         }
         .padding(12)
@@ -422,7 +437,7 @@ struct ProfileView: View {
             ProfileActionRow(
                 icon: "gearshape.fill",
                 title: "Настройки и все функции",
-                subtitle: "Промокоды, снег, истории, звонки, ИИ, полный режим",
+                subtitle: "Снег, промокод, звонки, истории, ИИ, боты",
                 tint: Sandi.accent3
             ) {
                 showSettings = true
@@ -453,33 +468,67 @@ struct ProfileView: View {
 
     private var actionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Сервисы и документы", subtitle: "Веб-версия, правила и безопасность")
+            SectionHeader(title: "Сервисы и документы", subtitle: "Звонки, истории и правовая информация")
             VStack(spacing: 0) {
-                ProfileActionRow(icon: "rectangle.stack.fill", title: "Полная версия (как раньше)", subtitle: "Всё веб-приложение Sandi в одном экране", tint: Sandi.accent2) {
-                    model.openWeb("Sandi · полная версия")
+                ProfileActionRow(icon: "phone.fill", title: "Звонки", subtitle: "Журнал аудио- и видеозвонков", tint: Sandi.success) {
+                    model.rootModal = .calls
                 }
                 ProfileRowDivider()
-                ProfileActionRow(icon: "safari.fill", title: "Веб-версия Sandi", tint: Sandi.accent3) {
-                    model.openWeb("Sandi")
+                ProfileActionRow(icon: "play.circle.fill", title: "Истории", subtitle: "Смотреть и добавлять", tint: Sandi.accent2) {
+                    model.rootModal = .stories
                 }
                 ProfileRowDivider()
-                ProfileActionRow(icon: "hand.raised.fill", title: "Политика конфиденциальности", tint: Sandi.success) {
-                    model.openWeb("Политика конфиденциальности", url: SandiConfig.server + "/privacy.html")
+                ProfileActionRow(icon: "magnifyingglass", title: "Найти канал", subtitle: "Поиск публичных каналов", tint: Sandi.accent3) {
+                    model.rootModal = .channelSearch
                 }
                 ProfileRowDivider()
-                ProfileActionRow(icon: "doc.text.fill", title: "Правила использования", tint: Sandi.gold) {
-                    model.openWeb("Правила использования", url: SandiConfig.server + "/terms.html")
+                ProfileActionRow(icon: "hand.raised.fill", title: "Политика конфиденциальности", subtitle: "Откроется в Safari", tint: Sandi.success) {
+                    openExternal(SandiConfig.server + "/privacy.html")
+                }
+                ProfileRowDivider()
+                ProfileActionRow(icon: "doc.text.fill", title: "Правила использования", subtitle: "Откроется в Safari", tint: Sandi.gold) {
+                    openExternal(SandiConfig.server + "/terms.html")
                 }
                 ProfileRowDivider()
                 ProfileActionRow(icon: "trash.fill", title: "Удаление аккаунта", tint: Sandi.danger, isDestructive: true) {
-                    model.openWeb("Удаление аккаунта", url: SandiConfig.server + "/delete-account.html")
-                }
-                ProfileRowDivider()
-                ProfileActionRow(icon: "globe", title: "Сайт Sandi", tint: Sandi.accent2) {
-                    model.openWeb("Сайт Sandi", url: SandiConfig.server + "/")
+                    deleteWord = ""
+                    showDeleteConfirm = true
                 }
             }
             .sandiGlassCard(radius: 24)
+        }
+    }
+
+    private func openExternal(_ raw: String) {
+        guard let url = URL(string: raw) else { return }
+        Haptics.light()
+        UIApplication.shared.open(url)
+    }
+
+    @MainActor
+    private func deleteAccount() async {
+        guard !deleteBusy else { return }
+        guard let token = model.token else { return }
+        let word = deleteWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard word.uppercased() == "УДАЛИТЬ" else {
+            model.showToast("Введите слово УДАЛИТЬ", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+            return
+        }
+        deleteBusy = true
+        defer { deleteBusy = false }
+        do {
+            try await API.requestVoid("POST", "/me/delete", body: ["confirm": word], token: token)
+            Haptics.success()
+            model.showToast("Аккаунт удалён", icon: "trash.fill", color: Sandi.danger)
+            deleteWord = ""
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            model.logout()
+        } catch let e as APIError {
+            Haptics.error()
+            model.showToast(e.message, icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+        } catch {
+            Haptics.error()
+            model.showToast("Не удалось удалить аккаунт", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
         }
     }
 

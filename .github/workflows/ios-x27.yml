@@ -1,0 +1,36 @@
+name: Sandi iOS build (Xcode 27 runner)
+
+# Пробная сборка на образе xcode-27 (Xcode 27 / iOS 27 SDK) — проверка совместимости с iOS 27.
+# Запуск вручную. Артефакт: Sandi-ipa-x27.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode и SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcode-select -p
+
+      - name: Собрать Sandi.ipa
+        run: bash ios/build.sh
+
+      - name: Проверить IPA
+        run: |
+          test -f ios/build/Sandi.ipa
+          unzip -l ios/build/Sandi.ipa | head -20
+          echo "gifts: $(unzip -l ios/build/Sandi.ipa | grep -c 'gifts/.*\.png' || true)"
+          ls -la ios/build/Sandi.ipa
+
+      - name: Загрузить артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sandi-ipa-x27
+          path: ios/build/Sandi.ipa
+          retention-days: 14

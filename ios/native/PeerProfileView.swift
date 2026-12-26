@@ -670,8 +670,33 @@ struct PeerProfileView: View {
                     title: "Подарки у ника",
                     subtitle: isSelf ? "Ваша витрина рядом с ником" : "Витрина рядом с ником"
                 )
-                PeerGiftsStrip(ids: showcaseIds(profile), emojis: showcaseEmojis(profile), catalog: model.gifts)
+                PeerGiftsStrip(ids: showcaseIds(profile), emojis: showcaseEmojis(profile), catalog: model.gifts) { idx in
+                    Haptics.light()
+                    showcaseSelection = ShowcaseSelection(index: idx)
+                }
             }
+        }
+    }
+
+    private var peerShowcaseEntries: [ShowcaseEntry] {
+        guard let profile = userProfile else { return [] }
+        let ids = showcaseIds(profile)
+        let chars = Array(showcaseEmojis(profile))
+        return ids.enumerated().map { idx, gid in
+            let def = model.gifts.first(where: { $0.id == gid })
+            let emoji = idx < chars.count ? String(chars[idx]) : (def?.emoji ?? "🎁")
+            let modelId = (def?.model.isEmpty == false) ? (def?.model ?? gid) : gid
+            return ShowcaseEntry(
+                id: gid + "#" + String(idx),
+                giftId: gid,
+                modelId: modelId,
+                title: def?.title ?? emoji,
+                emoji: emoji,
+                rarity: def?.rarity ?? "",
+                skinId: "classic",
+                backdropId: "classic",
+                num: nil
+            )
         }
     }
 

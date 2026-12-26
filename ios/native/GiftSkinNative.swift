@@ -814,7 +814,7 @@ enum GiftSkinEngine {
                 )
                 if let maskedPattern = maskWithAlpha(pattern, alphaMask: mask) {
                     cg.saveGState()
-                    cg.setBlendMode(.sourceOver)
+                    cg.setBlendMode(.normal)
                     maskedPattern.draw(in: rect)
                     cg.restoreGState()
                 }

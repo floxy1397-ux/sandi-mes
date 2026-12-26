@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Боты
 
 /// Корень вкладки «Боты»: все свои боты из `/bots`. Создание и настройка — в веб-режиме.
-/// NavigationStack и фон `SandiBackground()` живут в Shell/Root.
+/// NavigationStack живёт в Shell; фон `SandiBackground()` рисуем сами (как в GiftsView).
 struct BotsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,25 +14,28 @@ struct BotsView: View {
     // MARK: - Body
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 12) {
-                if model.botsLoading && model.bots.isEmpty {
-                    loadingState
-                } else if model.bots.isEmpty {
-                    emptyState
-                } else {
-                    botList
-                    createHint
+        ZStack {
+            SandiBackground()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    if model.botsLoading && model.bots.isEmpty {
+                        loadingState
+                    } else if model.bots.isEmpty {
+                        emptyState
+                    } else {
+                        botList
+                        createHint
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 118)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 118)
-            .frame(maxWidth: .infinity)
-        }
-        .refreshable {
-            await model.loadBots()
-            revealAll()
+            .refreshable {
+                await model.loadBots()
+                revealAll()
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             header

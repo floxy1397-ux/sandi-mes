@@ -136,7 +136,7 @@ enum Keychain {
 extension View {
     /// Официальный Liquid Glass (iOS 26+) или мягкий material-fallback.
     @ViewBuilder
-    func sandiGlass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+    func sandiGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
                 if interactive {

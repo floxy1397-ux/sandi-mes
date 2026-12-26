@@ -61,9 +61,9 @@ struct GiftsView: View {
     @State private var quickGift: GiftDef? = nil
     @Namespace private var segmentNS
 
-    private let giftGridColumns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
-
-    init() {}
+    private var giftGridColumns: [GridItem] {
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -821,18 +821,13 @@ private struct GiftCardView: View {
 // MARK: - «Мои подарки»
 
 struct MyGiftsView: View {
-    let loading: Bool
-    let onShowcase: () -> Void
+    var loading: Bool = false
+    var onShowcase: () -> Void = {}
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var restyleItem: GiftItemDto? = nil
     @State private var sellTarget: GiftItemDto? = nil
     @State private var sellingId: Int64? = nil
-
-    init(loading: Bool = false, onShowcase: @escaping () -> Void = {}) {
-        self.loading = loading
-        self.onShowcase = onShowcase
-    }
 
     private var totalValue: Int {
         return model.myGifts.reduce(0) { $0 + $1.value }
@@ -1248,10 +1243,6 @@ struct GiftDetailView: View {
     @State private var sendError: String? = nil
     @State private var didAttempt = false
     @State private var showConfetti = false
-
-    init(giftId: String) {
-        self.giftId = giftId
-    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -2299,16 +2290,17 @@ struct GiftRestyleSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var backdropId: String
-    @State private var skinId: String
+    @State private var backdropSelection: String? = nil
+    @State private var skinSelection: String? = nil
     @State private var applying = false
     @State private var errorText: String? = nil
 
-    init(item: GiftItemDto, onDone: @escaping (GiftItemDto) -> Void) {
-        self.item = item
-        self.onDone = onDone
-        _backdropId = State(initialValue: item.backdrop.isEmpty ? "classic" : item.backdrop)
-        _skinId = State(initialValue: item.skin.isEmpty ? "classic" : item.skin)
+    private var backdropId: String {
+        return backdropSelection ?? (item.backdrop.isEmpty ? "classic" : item.backdrop)
+    }
+
+    private var skinId: String {
+        return skinSelection ?? (item.skin.isEmpty ? "classic" : item.skin)
     }
 
     private var newValue: Int {
@@ -2402,7 +2394,7 @@ struct GiftRestyleSheet: View {
                         options: backdropOptions,
                         selectedId: backdropId
                     ) { newId in
-                        withAnimation(reduceMotion ? nil : Motion.soft) { backdropId = newId }
+                        withAnimation(reduceMotion ? nil : Motion.soft) { backdropSelection = newId }
                     }
                     GiftTraitPicker(
                         title: "Стиль",
@@ -2410,7 +2402,7 @@ struct GiftRestyleSheet: View {
                         options: skinOptions,
                         selectedId: skinId
                     ) { newId in
-                        withAnimation(reduceMotion ? nil : Motion.soft) { skinId = newId }
+                        withAnimation(reduceMotion ? nil : Motion.soft) { skinSelection = newId }
                     }
                     summaryCard
                     if let errorText {

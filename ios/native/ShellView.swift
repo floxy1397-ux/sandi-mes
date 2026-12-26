@@ -1,0 +1,231 @@
+import SwiftUI
+import UIKit
+
+// MARK: - Корень приложения
+
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            SandiBackground()
+            content
+            ToastOverlay(toast: model.toast)
+                .padding(.top, 6)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .animation(Motion.appear, value: model.toast)
+                .allowsHitTesting(false)
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            if !model.bootstrapped { await model.bootstrap() }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !model.bootstrapped {
+            LoadingSplashView()
+        } else if model.token == nil {
+            LoginView()
+        } else if model.me == nil {
+            OfflineView()
+        } else if model.needUsername {
+            LoginView()
+        } else {
+            ShellView()
+        }
+    }
+}
+
+struct AppLogo: View {
+    var size: CGFloat = 82
+    var body: some View {
+        Group {
+            if let ui = UIImage(named: "icon") {
+                Image(uiImage: ui).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Sandi.brandGradient)
+                    GiftImage(id: "crown", size: size * 0.6)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+        .shadow(color: Sandi.accent.opacity(0.45), radius: 26, x: 0, y: 12)
+    }
+}
+
+struct LoadingSplashView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 18) {
+            AppLogo(size: 88)
+            Text("Sandi").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundStyle(Sandi.text)
+            Text("мессенджер с ИИ-помощником").font(.system(size: 14, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted)
+            ProgressView().tint(Sandi.accent).padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct OfflineView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 18) {
+            AppLogo(size: 84)
+            Text("Нет связи с Sandi").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Sandi.text)
+            Text(model.offlineError ?? "Сервер Sandi сейчас не отвечает. Проверьте интернет и попробуйте ещё раз.")
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(Sandi.muted)
+                .multilineTextAlignment(.center).padding(.horizontal, 30)
+            VStack(spacing: 10) {
+                PrimaryButton(title: "Повторить", systemImage: "arrow.clockwise") {
+                    Task { await model.retryBootstrap() }
+                }
+                SoftButton(title: "Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right", tint: Sandi.muted) {
+                    model.logout()
+                }
+            }
+            .padding(.horizontal, 26).padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Оболочка с вкладками
+
+struct ShellView: View {
+    @EnvironmentObject var model: AppModel
+    @Namespace private var zoomNS
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            NavigationStack(path: $model.path) {
+                tabContent
+                    .navigationDestination(for: Route.self) { route in
+                        destination(route)
+                    }
+            }
+            .tint(Sandi.accent)
+
+            if model.path.isEmpty {
+                GlassTabBar()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.appear, value: model.path.isEmpty)
+        .onAppear { model.startChatPolling() }
+        .onDisappear { model.stopChatPolling() }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch model.tab {
+        case .chats:
+            ChatListView(zoomNS: zoomNS)
+        case .gifts:
+            GiftsView()
+        case .bots:
+            BotsView()
+        case .profile:
+            ProfileView()
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: Route) -> some View {
+        switch route {
+        case .chat(let target, let zoom):
+            if zoom {
+                ChatScreenView(target: target)
+                    .navigationTransition(.zoom(sourceID: target.zoomID, in: zoomNS))
+            } else {
+                ChatScreenView(target: target)
+            }
+        case .gift(let id):
+            GiftDetailView(giftId: id)
+        case .web(let target):
+            WebScreen(target: target)
+        }
+    }
+}
+
+// MARK: - Стеклянный таб-бар (Liquid Glass + линза выбора, как в Telegram)
+
+private struct TabItem: Identifiable {
+    let id: AppTab
+    let icon: String
+    let title: String
+}
+
+private let tabItems: [TabItem] = [
+    TabItem(id: .chats, icon: "bubble.left.and.bubble.right.fill", title: "Чаты"),
+    TabItem(id: .gifts, icon: "gift.fill", title: "Подарки"),
+    TabItem(id: .bots, icon: "cpu", title: "Боты"),
+    TabItem(id: .profile, icon: "person.fill", title: "Профиль")
+]
+
+struct GlassTabBar: View {
+    @EnvironmentObject var model: AppModel
+    @Namespace private var tabNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pressed: AppTab?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tabItems) { item in
+                let selected = model.tab == item.id
+                Button {
+                    select(item.id)
+                } label: {
+                    ZStack {
+                        if selected {
+                            Capsule(style: .continuous)
+                                .fill(Sandi.accent.opacity(0.26))
+                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
+                                .matchedGeometryEffect(id: "tabSel", in: tabNS)
+                        }
+                        VStack(spacing: 3) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 19, weight: selected ? .bold : .semibold))
+                                    .foregroundStyle(selected ? Color.white : Sandi.muted)
+                                    .symbolEffect(.bounce, value: selected)
+                                if item.id == .chats && model.totalUnread > 0 {
+                                    Text(model.totalUnread > 99 ? "99+" : "\(model.totalUnread)")
+                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 5).padding(.vertical, 1.5)
+                                        .background(Capsule().fill(Sandi.danger))
+                                        .offset(x: 12, y: -8)
+                                        .contentTransition(.numericText())
+                                }
+                            }
+                            .frame(height: 24)
+                            Text(item.title)
+                                .font(.system(size: 10.5, weight: selected ? .bold : .semibold, design: .rounded))
+                                .foregroundStyle(selected ? Color.white : Sandi.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleStyle(scale: 0.94))
+                .accessibilityLabel(item.title)
+            }
+        }
+        .padding(5)
+        .sandiGlassCapsule()
+        .padding(.horizontal, 16)
+        .padding(.bottom, 2)
+    }
+
+    private func select(_ tab: AppTab) {
+        guard model.tab != tab else { return }
+        Haptics.selection()
+        withAnimation(Motion.tab) { model.tab = tab }
+    }
+}

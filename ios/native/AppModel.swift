@@ -1,0 +1,569 @@
+import Foundation
+import SwiftUI
+
+enum AppTab: Hashable {
+    case chats, gifts, bots, profile
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    // Авторизация
+    @Published var token: String?
+    @Published var me: Me?
+    @Published var bootstrapped = false
+    @Published var authBusy = false
+    @Published var authError: String?
+    @Published var needUsername = false
+    @Published var pendingEmail = ""
+
+    // Навигация
+    @Published var tab: AppTab = .chats
+    @Published var path: [Route] = []
+
+    // Данные
+    @Published var chats: [ChatEntry] = []
+    @Published var chatsLoading = false
+    @Published var chatsError: String?
+    @Published var coins = 0
+    @Published var infinite = false
+    @Published var commission = 20
+    @Published var gifts: [GiftDef] = []
+    @Published var backdrops: [BackdropDef] = []
+    @Published var skins: [SkinDef] = []
+    @Published var myGifts: [GiftItemDto] = []
+    @Published var collection: CollectionInfo?
+    @Published var giftsLoading = false
+    @Published var giftsError: String?
+    @Published var bots: [BotFull] = []
+    @Published var botsLoading = false
+
+    @Published var toast: ToastMessage?
+    @Published var offlineError: String?
+
+    private var toastTask: Task<Void, Never>?
+    private var chatPollTask: Task<Void, Never>?
+
+    init() {
+        self.token = Keychain.load()
+    }
+
+    // MARK: - Аватар/медиа
+
+    static func mediaURL(_ id: String?) -> URL? {
+        guard let id, !id.isEmpty else { return nil }
+        if id.hasPrefix("http") { return URL(string: id) }
+        let clean = id.hasPrefix("img:") ? String(id.dropFirst(4)) : id
+        return URL(string: SandiConfig.server + "/media/" + clean)
+    }
+
+    /// "img:<id>" — фото; "emoji:🦊:#a:#b" — эмодзи; иначе буква.
+    static func avatarImageId(_ avatar: String?) -> String? {
+        guard let a = avatar, !a.isEmpty else { return nil }
+        if a.hasPrefix("img:") { return String(a.dropFirst(4)) }
+        return nil
+    }
+
+    static func avatarEmoji(_ avatar: String?) -> String? {
+        guard let a = avatar, a.hasPrefix("emoji:") else { return nil }
+        let parts = a.split(separator: ":").map(String.init)
+        return parts.count >= 2 ? parts[1] : nil
+    }
+
+    static func avatarColors(_ avatar: String?) -> [Color]? {
+        guard let a = avatar, a.hasPrefix("emoji:") else { return nil }
+        let parts = a.split(separator: ":").map(String.init)
+        if parts.count >= 4, parts[2].hasPrefix("#"), parts[3].hasPrefix("#") {
+            return [Color(hex: String(parts[2].dropFirst())), Color(hex: String(parts[3].dropFirst()))]
+        }
+        return nil
+    }
+
+    // MARK: - Тосты
+
+    func showToast(_ text: String, icon: String = "checkmark.circle.fill", color: Color = Sandi.success) {
+        toastTask?.cancel()
+        withAnimation(Motion.appear) { toast = ToastMessage(text: text, icon: icon, color: color) }
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_300_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { withAnimation(.easeOut(duration: 0.22)) { self?.toast = nil } }
+        }
+    }
+
+    // MARK: - Навигация
+
+    func push(_ route: Route) {
+        path.append(route)
+    }
+
+    func pop() {
+        if !path.isEmpty { path.removeLast() }
+    }
+
+    func popToRoot() {
+        path.removeAll()
+    }
+
+    func openChat(_ target: ChatTarget) {
+        push(.chat(target, zoom: false))
+    }
+
+    func openWeb(_ title: String, url: String? = nil) {
+        push(.web(WebTarget(url: url ?? SandiConfig.webApp, title: title)))
+    }
+
+    // MARK: - Авторизация
+
+    func bootstrap() async {
+        guard let t = token, !t.isEmpty else {
+            bootstrapped = true
+            return
+        }
+        do {
+            let m: Me = try await API.request("GET", "/me", token: t)
+            me = m
+            await loadAll()
+        } catch let e as APIError {
+            if e.status == 401 {
+                token = nil
+                me = nil
+                Keychain.clear()
+            } else {
+                offlineError = e.message
+            }
+        } catch {
+            offlineError = "Не удалось подключиться к серверу Sandi"
+        }
+        bootstrapped = true
+    }
+
+    func retryBootstrap() async {
+        offlineError = nil
+        await bootstrap()
+    }
+
+    private func acceptAuth(_ r: AuthResponse) async throws {
+        token = r.token
+        Keychain.save(r.token)
+        let m: Me = try await API.request("GET", "/me", token: r.token)
+        me = m
+        needUsername = (m.username == nil || m.username == "")
+        authError = nil
+        if !needUsername {
+            await loadAll()
+        }
+    }
+
+    func login(email: String, password: String) async {
+        authBusy = true; authError = nil
+        defer { authBusy = false }
+        do {
+            let r: AuthResponse = try await API.request("POST", "/auth/login", body: ["email": email.trimmingCharacters(in: .whitespacesAndNewlines), "password": password])
+            try await acceptAuth(r)
+        } catch let e as APIError {
+            authError = e.message
+        } catch {
+            authError = "Не удалось войти. Проверьте интернет."
+        }
+    }
+
+    func requestCode(email: String) async -> Bool {
+        authBusy = true; authError = nil
+        defer { authBusy = false }
+        let em = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try await API.requestVoid("POST", "/auth/request-code", body: ["email": em])
+            pendingEmail = em
+            return true
+        } catch let e as APIError {
+            authError = e.message
+            return false
+        } catch {
+            authError = "Не удалось отправить код. Проверьте интернет."
+            return false
+        }
+    }
+
+    func verifyCode(email: String, code: String) async -> Bool {
+        authBusy = true; authError = nil
+        defer { authBusy = false }
+        do {
+            let r: AuthResponse = try await API.request("POST", "/auth/verify", body: ["email": email.trimmingCharacters(in: .whitespacesAndNewlines), "code": code.trimmingCharacters(in: .whitespacesAndNewlines)])
+            try await acceptAuth(r)
+            return true
+        } catch let e as APIError {
+            authError = e.message
+            return false
+        } catch {
+            authError = "Не удалось проверить код."
+            return false
+        }
+    }
+
+    func setUsername(_ name: String) async -> Bool {
+        authBusy = true; authError = nil
+        defer { authBusy = false }
+        do {
+            try await API.requestVoid("POST", "/me/username", body: ["username": name.trimmingCharacters(in: .whitespacesAndNewlines)], token: token)
+            needUsername = false
+            let m: Me = try await API.request("GET", "/me", token: token)
+            me = m
+            await loadAll()
+            return true
+        } catch let e as APIError {
+            authError = e.message
+            return false
+        } catch {
+            authError = "Не удалось сохранить имя."
+            return false
+        }
+    }
+
+    func logout() {
+        let t = token
+        token = nil
+        me = nil
+        path.removeAll()
+        tab = .chats
+        chats = []; gifts = []; myGifts = []; backdrops = []; skins = []; bots = []; coins = 0; infinite = false
+        needUsername = false; authError = nil; offlineError = nil
+        Keychain.clear()
+        if let t { Task { try? await API.requestVoid("POST", "/auth/logout", token: t) } }
+    }
+
+    // MARK: - Загрузка
+
+    func loadAll() async {
+        await loadBots()
+        await refreshChats()
+        await loadCoins()
+        await loadMyGifts()
+    }
+
+    func loadBots() async {
+        guard let token else { return }
+        botsLoading = true
+        defer { botsLoading = false }
+        if let r: [BotFull] = try? await API.request("GET", "/bots", token: token) {
+            bots = r
+        }
+    }
+
+    func refreshChats() async {
+        guard let token else { return }
+        if chats.isEmpty { chatsLoading = true }
+        chatsError = nil
+        defer { chatsLoading = false }
+        let dm: [ChatItem] = (try? await API.request("GET", "/chats", token: token)) ?? []
+        let gr: [GroupItem] = (try? await API.request("GET", "/groups", token: token)) ?? []
+        let ch: [ChannelItem] = (try? await API.request("GET", "/channels", token: token)) ?? []
+        if dm.isEmpty && gr.isEmpty && ch.isEmpty && chats.isEmpty {
+            // возможно, сеть/ошибка — проверим отдельно
+            if let e = await checkChatsError() { chatsError = e }
+        }
+        let myName = me?.username ?? ""
+        var out: [ChatEntry] = []
+        for c in dm {
+            let isSelf = c.username == myName
+            let bot = bots.first(where: { $0.username == c.username })
+            let title = isSelf ? "Избранное" : (c.isBot == true ? (bot?.title ?? c.username) : c.username)
+            let prev = previewText(kind: c.lastKind, text: c.lastText)
+            let prefix = (c.lastFromMe && !isSelf) ? "Вы: " : ""
+            let avatar = c.avatar ?? (c.isBot == true ? "emoji:\(bot?.emoji ?? "🤖"):#5B6CFF:#9A6BFF" : nil)
+            out.append(ChatEntry(
+                id: "dm:" + c.username,
+                target: ChatTarget(kind: .dm(c.username), title: title, subtitle: isSelf ? "Заметки и сохранённое" : (c.isBot == true ? "бот" : (c.online ? "в сети" : "был(а) недавно"))),
+                title: title,
+                preview: prefix + prev,
+                time: c.lastAt,
+                unread: c.unread,
+                avatar: avatar,
+                isBot: c.isBot ?? false,
+                online: c.online,
+                muted: false,
+                badge: c.isBot == true ? "бот" : (isSelf ? "вы" : (c.blocked == true ? "заблокирован" : nil))
+            ))
+        }
+        for g in gr {
+            let prev = previewText(kind: g.lastKind ?? "text", text: g.lastText ?? "")
+            let prefix = (g.lastFrom.map { $0 != myName && !$0.isEmpty } ?? false) ? (g.lastFrom ?? "") + ": " : ""
+            out.append(ChatEntry(
+                id: "g:" + String(g.id),
+                target: ChatTarget(kind: .group(g.id), title: g.title, subtitle: "группа · \(g.members) участн."),
+                title: g.title,
+                preview: prefix + prev,
+                time: g.lastAt,
+                unread: g.unread,
+                avatar: nil,
+                isBot: false,
+                online: false,
+                muted: false,
+                badge: "группа"
+            ))
+        }
+        for c in ch {
+            let prev = previewText(kind: c.lastKind ?? "text", text: c.lastText ?? "")
+            out.append(ChatEntry(
+                id: "c:" + String(c.id),
+                target: ChatTarget(kind: .channel(c.id), title: c.title, subtitle: "канал · \(Fmt.compactCount(c.subscribers)) подписчиков"),
+                title: c.title,
+                preview: prev,
+                time: c.lastAt,
+                unread: c.unread,
+                avatar: c.avatar,
+                isBot: false,
+                online: false,
+                muted: c.muted,
+                badge: c.role == "owner" ? "владелец" : (c.role == "admin" ? "админ" : nil)
+            ))
+        }
+        // «Избранное» (чат с самим собой) есть всегда — как в вебе и Telegram.
+        if !myName.isEmpty && !out.contains(where: { $0.id == "dm:" + myName }) {
+            var prev = "Заметки и сохранённое"
+            var tm = nowISO()
+            if let token, let rows: [MsgItem] = try? await API.request("GET", "/messages/" + API.pathEncoded(myName), token: token), let last = rows.last {
+                prev = previewText(kind: last.kind, text: last.text)
+                tm = last.sentAt
+            }
+            out.append(ChatEntry(
+                id: "dm:" + myName,
+                target: ChatTarget(kind: .dm(myName), title: "Избранное", subtitle: "Заметки и сохранённое"),
+                title: "Избранное",
+                preview: prev,
+                time: tm,
+                unread: 0,
+                avatar: "emoji:🔖:#3F48CC:#22B14C",
+                isBot: false,
+                online: false,
+                muted: false,
+                badge: "вы"
+            ))
+        }
+        var sorted = out.sorted { (Fmt.date($0.time) ?? .distantPast) > (Fmt.date($1.time) ?? .distantPast) }
+        if !myName.isEmpty, let i = sorted.firstIndex(where: { $0.id == "dm:" + myName }) {
+            let selfEntry = sorted.remove(at: i)
+            sorted.insert(selfEntry, at: 0)
+        }
+        chats = sorted
+    }
+
+    private func nowISO() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
+
+    private func checkChatsError() async -> String? {
+        guard let token else { return nil }
+        do {
+            let _: [ChatItem] = try await API.request("GET", "/chats", token: token)
+            return nil
+        } catch let e as APIError {
+            return e.message
+        } catch {
+            return "Не удалось загрузить чаты"
+        }
+    }
+
+    func loadCoins() async {
+        guard let token else { return }
+        if gifts.isEmpty { giftsLoading = true }
+        giftsError = nil
+        defer { giftsLoading = false }
+        do {
+            let r: CoinsResponse = try await API.request("GET", "/coins", token: token)
+            coins = r.coins
+            infinite = r.infinite
+            commission = r.commission
+            gifts = r.gifts.sorted { $0.price < $1.price }
+            backdrops = r.backdrops
+            skins = r.skins
+        } catch let e as APIError {
+            giftsError = e.message
+        } catch {
+            giftsError = "Не удалось загрузить подарки"
+        }
+    }
+
+    func loadMyGifts() async {
+        guard let token else { return }
+        do {
+            let r: MineResponse = try await API.request("GET", "/gifts/mine", token: token)
+            myGifts = r.items
+            collection = r.collection
+            commission = r.commission
+        } catch { /* тихо: каталог важнее */ }
+    }
+
+    func refreshGiftData() async {
+        await loadCoins()
+        await loadMyGifts()
+        if let t = token, let m: Me = try? await API.request("GET", "/me", token: t) { me = m }
+        await refreshChats()
+    }
+
+    // MARK: - Подарки
+
+    func sendGift(to: String, gift: String, backdrop: String, skin: String) async throws -> SendGiftResponse {
+        guard let token else { throw APIError(message: "Нужно войти", status: 401) }
+        var body: [String: Any] = ["to": to, "gift": gift]
+        if !backdrop.isEmpty { body["backdrop"] = backdrop }
+        if !skin.isEmpty { body["skin"] = skin }
+        let r: SendGiftResponse = try await API.request("POST", "/gifts/send", body: body, token: token)
+        coins = r.coins
+        if let inf = r.infinite { infinite = inf }
+        await loadMyGifts()
+        return r
+    }
+
+    func restyleGift(itemId: Int64, backdrop: String, skin: String) async throws -> RestyleResponse {
+        guard let token else { throw APIError(message: "Нужно войти", status: 401) }
+        let r: RestyleResponse = try await API.request("POST", "/gifts/restyle", body: ["itemId": itemId, "backdrop": backdrop, "skin": skin], token: token)
+        coins = r.coins
+        if let idx = myGifts.firstIndex(where: { $0.id == itemId }) { myGifts[idx] = r.item }
+        return r
+    }
+
+    func sellGift(itemId: Int64) async throws -> SellResponse {
+        guard let token else { throw APIError(message: "Нужно войти", status: 401) }
+        let r: SellResponse = try await API.request("POST", "/gifts/sell", body: ["itemId": itemId], token: token)
+        coins = r.coins
+        await loadMyGifts()
+        return r
+    }
+
+    // MARK: - Сообщения
+
+    func loadMessages(_ target: ChatTarget) async throws -> [ChatMessage] {
+        guard let token else { throw APIError(message: "Нужно войти", status: 401) }
+        let myName = me?.username ?? ""
+        switch target.kind {
+        case .dm(let username):
+            let rows: [MsgItem] = try await API.request("GET", "/messages/" + API.pathEncoded(username), token: token)
+            return rows.map { ChatMessage(id: $0.id, from: $0.from, text: $0.text, kind: $0.kind, sentAt: $0.sentAt, mine: $0.from == myName, pending: false, read: $0.read) }
+        case .group(let id):
+            let rows: [GroupMsgItem] = try await API.request("GET", "/groups/\(id)/messages", token: token)
+            return rows.map { ChatMessage(id: $0.id, from: $0.from, text: $0.text, kind: $0.kind, sentAt: $0.sentAt, mine: $0.from == myName, pending: false, read: nil) }
+        case .channel(let id):
+            let rows: [ChannelPostItem] = try await API.request("GET", "/channels/\(id)/posts", token: token)
+            return rows.map { ChatMessage(id: $0.id, from: $0.author ?? target.title, text: $0.text, kind: $0.kind, sentAt: $0.sentAt, mine: ($0.mine ?? false), pending: false, read: nil) }
+        }
+    }
+
+    func sendText(_ text: String, to target: ChatTarget) async throws -> ChatMessage {
+        guard let token else { throw APIError(message: "Нужно войти", status: 401) }
+        let myName = me?.username ?? ""
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw APIError(message: "Пустое сообщение", status: nil) }
+        switch target.kind {
+        case .dm(let username):
+            let m: MsgItem = try await API.request("POST", "/messages", body: ["to": username, "text": trimmed], token: token)
+            let msg = ChatMessage(id: m.id, from: m.from, text: m.text, kind: m.kind, sentAt: m.sentAt, mine: m.from == myName, pending: false, read: m.read)
+            touchChat(target, text: trimmed, kind: "text", time: m.sentAt, fromMe: true)
+            return msg
+        case .group(let id):
+            let m: GroupMsgItem = try await API.request("POST", "/groups/\(id)/messages", body: ["text": trimmed, "kind": "text"], token: token)
+            let msg = ChatMessage(id: m.id, from: m.from, text: m.text, kind: m.kind, sentAt: m.sentAt, mine: m.from == myName, pending: false, read: nil)
+            touchChat(target, text: trimmed, kind: "text", time: m.sentAt, fromMe: true)
+            return msg
+        case .channel:
+            throw APIError(message: "Публикация в канале — в веб-версии", status: nil)
+        }
+    }
+
+    func markRead(_ target: ChatTarget) async {
+        guard let token else { return }
+        switch target.kind {
+        case .dm(let u):
+            try? await API.requestVoid("POST", "/messages/" + API.pathEncoded(u) + "/read", token: token)
+        case .group(let id):
+            try? await API.requestVoid("POST", "/groups/\(id)/read", token: token)
+        case .channel(let id):
+            try? await API.requestVoid("POST", "/channels/\(id)/read", token: token)
+        }
+        if let idx = chats.firstIndex(where: { $0.id == target.key }), chats[idx].unread > 0 {
+            let c = chats[idx]
+            chats[idx] = ChatEntry(id: c.id, target: c.target, title: c.title, preview: c.preview, time: c.time, unread: 0, avatar: c.avatar, isBot: c.isBot, online: c.online, muted: c.muted, badge: c.badge)
+        }
+    }
+
+    /// Локально поднять чат наверх и обновить превью (как в Telegram после отправки/прихода).
+    func touchChat(_ target: ChatTarget, text: String, kind: String, time: String, fromMe: Bool) {
+        let prev = (fromMe && !target.isChannel ? "Вы: " : "") + previewText(kind: kind, text: text)
+        if let idx = chats.firstIndex(where: { $0.id == target.key }) {
+            var c = chats[idx]
+            c = ChatEntry(id: c.id, target: c.target, title: c.title, preview: prev, time: time, unread: c.unread, avatar: c.avatar, isBot: c.isBot, online: c.online, muted: c.muted, badge: c.badge)
+            chats.remove(at: idx)
+            chats.insert(c, at: 0)
+        }
+    }
+
+    /// Обработать входящие в открытом чате: обновить превью/непрочитанные (если чат открыт — 0).
+    func noteIncoming(_ target: ChatTarget, text: String, kind: String, time: String) {
+        touchChat(target, text: text, kind: kind, time: time, fromMe: false)
+        if let idx = chats.firstIndex(where: { $0.id == target.key }) {
+            let c = chats[idx]
+            chats[idx] = ChatEntry(id: c.id, target: c.target, title: c.title, preview: c.preview, time: c.time, unread: 0, avatar: c.avatar, isBot: c.isBot, online: c.online, muted: c.muted, badge: c.badge)
+        }
+    }
+
+    var totalUnread: Int {
+        chats.reduce(0) { $0 + $1.unread }
+    }
+
+    func startChatPolling() {
+        chatPollTask?.cancel()
+        chatPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 4_500_000_000)
+                guard !Task.isCancelled else { break }
+                await self?.refreshChats()
+            }
+        }
+    }
+
+    func stopChatPolling() {
+        chatPollTask?.cancel()
+        chatPollTask = nil
+    }
+
+    // MARK: - Хелперы подарков
+
+    func backdrop(_ id: String?) -> BackdropDef? {
+        guard let id else { return nil }
+        return backdrops.first(where: { $0.id == id })
+    }
+
+    func skin(_ id: String?) -> SkinDef? {
+        guard let id else { return nil }
+        return skins.first(where: { $0.id == id })
+    }
+
+    func giftDef(_ id: String) -> GiftDef? {
+        gifts.first(where: { $0.id == id })
+    }
+
+    /// Ценность = round(price × (1 + бонус фона) × (1 + бонус стиля)) — как в gifts-data.js и на сервере.
+    func giftValue(price: Int, backdropId: String, skinId: String) -> Int {
+        let b = backdrop(backdropId)?.bonus ?? 0
+        let s = skin(skinId)?.bonus ?? 0
+        return Int((Double(price) * (1.0 + b) * (1.0 + s)).rounded())
+    }
+
+    func sellPrice(value: Int) -> Int {
+        Int((Double(value) * Double(100 - commission) / 100.0).rounded())
+    }
+
+    /// Список получателей для подарка: чаты (люди/боты/группы/каналы) + «Себе».
+    func recipientTargets() -> [ChatEntry] {
+        chats.filter { entry in
+            if case .group = entry.target.kind { return false }
+            if case .channel = entry.target.kind { return false }
+            return true
+        }
+    }
+
+    var displayGiftIds: [String] {
+        (me?.displayGiftIds ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}

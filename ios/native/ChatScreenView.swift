@@ -1,0 +1,667 @@
+import SwiftUI
+import UIKit
+
+struct ChatScreenView: View {
+    let target: ChatTarget
+    @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var messages: [ChatMessage] = []
+    @State private var text = ""
+    @State private var loading = true
+    @State private var error: String?
+    @State private var atBottom = true
+    @State private var showAttach = false
+    @FocusState private var composerFocused: Bool
+
+    private let bottomAnchor = "chat-bottom-anchor"
+
+    private var isChannel: Bool { target.isChannel }
+    private var myName: String { model.me?.username ?? "" }
+    private var headerSubtitle: String {
+        if !target.subtitle.isEmpty { return target.subtitle }
+        return isChannel ? "канал" : "Sandi"
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            content
+            header
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isChannel {
+                channelFooter
+            } else {
+                composer
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: target.key) {
+            await initialLoad()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                if Task.isCancelled { break }
+                await poll()
+            }
+        }
+        .confirmationDialog("Вложения", isPresented: $showAttach, titleVisibility: .visible) {
+            Button("Открыть веб-версию (фото, файлы, голосовые)") {
+                model.openWeb(target.title)
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Фото, видео, голосовые, кружки и файлы пока отправляются в веб-версии. Текст и подарки — здесь.")
+        }
+    }
+
+    // MARK: - Контент
+
+    @ViewBuilder
+    private var content: some View {
+        if loading && messages.isEmpty {
+            VStack(spacing: 12) {
+                ProgressView().tint(Sandi.accent)
+                Text("Загружаем сообщения…").font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error, messages.isEmpty {
+            VStack(spacing: 14) {
+                ErrorBanner(text: error)
+                PrimaryButton(title: "Повторить", systemImage: "arrow.clockwise") {
+                    Task { await initialLoad() }
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if messages.isEmpty {
+            EmptyStateView(
+                icon: isChannel ? "megaphone" : "bubble.left.and.text.bubble.right",
+                title: isChannel ? "Пока нет постов" : "Начните переписку",
+                subtitle: isChannel ? "Посты канала появятся здесь. Публикация и комментарии — в веб-версии." : "Напишите первое сообщение — оно появится здесь."
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            messageList
+        }
+    }
+
+    private var messageList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 5) {
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { idx, m in
+                        let prev = idx > 0 ? messages[idx - 1] : nil
+                        let newDay = prev == nil || !sameDay(prev!.sentAt, m.sentAt)
+                        if newDay {
+                            Text(Fmt.dayHeader(m.sentAt))
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(Sandi.muted)
+                                .padding(.horizontal, 11).padding(.vertical, 5)
+                                .sandiGlassCapsule()
+                                .padding(.top, 10).padding(.bottom, 2)
+                        }
+                        MessageRow(
+                            message: m,
+                            target: target,
+                            isChannel: isChannel,
+                            myName: myName,
+                            reduceMotion: reduceMotion,
+                            onOpenGift: { giftId in
+                                if !giftId.isEmpty { model.push(.gift(giftId)) }
+                            },
+                            onOpenWeb: { model.openWeb(target.title) }
+                        )
+                        .transition(.asymmetric(
+                            insertion: .scale(scale: 0.86, anchor: m.mine ? .bottomTrailing : .bottomLeading)
+                                .combined(with: .opacity)
+                                .combined(with: .offset(y: m.mine ? 26 : 22)),
+                            removal: .opacity
+                        ))
+                    }
+                    Color.clear.frame(height: 1).id(bottomAnchor)
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 66)
+                .padding(.bottom, 8)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                let visible = geo.contentOffset.y + geo.containerSize.height
+                return visible >= geo.contentSize.height - 140
+            } action: { _, newValue in
+                atBottom = newValue
+            }
+            .onChange(of: messages.count) { oldValue, newValue in
+                guard newValue > oldValue, atBottom else { return }
+                withAnimation(Motion.appear) {
+                    proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                }
+            }
+            .onChange(of: text.isEmpty) { _, _ in
+                if atBottom {
+                    withAnimation(Motion.appear) { proxy.scrollTo(bottomAnchor, anchor: .bottom) }
+                }
+            }
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    proxy.scrollTo(bottomAnchor, anchor: .bottom)
+                }
+            }
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            GlassIconButton(systemName: "chevron.left", size: 42) {
+                Haptics.light()
+                model.pop()
+            }
+            HStack(spacing: 9) {
+                headerAvatar
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(target.title)
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(Sandi.text)
+                        .lineLimit(1)
+                    Text(headerSubtitle)
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Sandi.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sandiGlassCapsule()
+
+            Menu {
+                Button {
+                    Task { await poll() }
+                } label: { Label("Обновить", systemImage: "arrow.clockwise") }
+                Button {
+                    model.openWeb(target.title)
+                } label: { Label("Открыть в веб-версии", systemImage: "safari") }
+                if isChannel {
+                    Button {
+                        model.openWeb(target.title)
+                    } label: { Label("Публикация и комментарии", systemImage: "square.and.pencil") }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Sandi.text)
+                    .frame(width: 42, height: 42)
+                    .contentShape(Circle())
+                    .sandiGlass(Circle(), interactive: true)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+        .background(
+            LinearGradient(colors: [Sandi.bg.opacity(0.86), Sandi.bg.opacity(0.55), Sandi.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        )
+    }
+
+    @ViewBuilder
+    private var headerAvatar: some View {
+        if isChannel {
+            if let av = channelAvatar {
+                AvatarView(title: target.title, imageId: AppModel.avatarImageId(av), token: model.token, size: 30, emoji: "📢")
+            } else {
+                AvatarView(title: target.title, imageId: nil, token: model.token, size: 30, emoji: "📢")
+            }
+        } else {
+            AvatarView(
+                title: target.title,
+                imageId: nil,
+                token: model.token,
+                size: 30,
+                emoji: target.subtitle == "бот" ? "🤖" : (target.title == "Избранное" ? "🔖" : nil)
+            )
+        }
+    }
+
+    private var channelAvatar: String? {
+        if let id = target.channelID {
+            return model.chats.first(where: { $0.target.channelID == id })?.avatar
+        }
+        return nil
+    }
+
+    // MARK: - Composer
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            GlassIconButton(systemName: "plus", size: 40) {
+                showAttach = true
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("Сообщение", text: $text, axis: .vertical)
+                    .lineLimit(1...5)
+                    .font(.system(size: 16, weight: .regular, design: .rounded))
+                    .foregroundStyle(Sandi.text)
+                    .tint(Sandi.accent3)
+                    .focused($composerFocused)
+                    .padding(.leading, 14)
+                    .padding(.vertical, 10)
+                    .padding(.trailing, 2)
+                Button {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty {
+                        showAttach = true
+                    } else {
+                        sendText()
+                    }
+                } label: {
+                    Image(systemName: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "mic.fill" : "arrow.up")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background {
+                            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Circle().fill(Color.white.opacity(0.14))
+                            } else {
+                                Circle().fill(Sandi.accentGradient)
+                            }
+                        }
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressScaleStyle(scale: 0.9))
+                .padding(5)
+            }
+            .sandiGlassCapsule(interactive: false)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+        .background(
+            LinearGradient(colors: [Sandi.bg.opacity(0), Sandi.bg.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+        )
+    }
+
+    private var channelFooter: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "megaphone.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Sandi.muted)
+            Text("Публикация и комментарии — в веб-версии")
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(Sandi.muted)
+            Spacer(minLength: 4)
+            Button("Открыть") {
+                Haptics.light()
+                model.openWeb(target.title)
+            }
+            .font(.system(size: 13, weight: .bold, design: .rounded))
+            .foregroundStyle(Sandi.accent3)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .sandiGlassCapsule()
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - Загрузка/отправка
+
+    private func sameDay(_ a: String, _ b: String) -> Bool {
+        guard let da = Fmt.date(a), let db = Fmt.date(b) else { return true }
+        return Calendar.current.isDate(da, inSameDayAs: db)
+    }
+
+    private func nowISO() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
+
+    private func initialLoad() async {
+        loading = messages.isEmpty
+        error = nil
+        do {
+            let rows = try await model.loadMessages(target)
+            messages = rows
+            loading = false
+            await model.markRead(target)
+        } catch let e as APIError {
+            error = e.message
+            loading = false
+        } catch {
+            error = "Не удалось загрузить сообщения"
+            loading = false
+        }
+    }
+
+    private func poll() async {
+        do {
+            let rows = try await model.loadMessages(target)
+            let oldIds = Set(messages.filter { !$0.pending }.map { $0.id })
+            let pending = messages.filter { $0.pending }
+            let incoming = rows.filter { !oldIds.contains($0.id) && !$0.mine }
+            let changed = rows.count != messages.filter({ !$0.pending }).count
+                || rows.last?.id != messages.filter({ !$0.pending }).last?.id
+                || rows.last?.text != messages.filter({ !$0.pending }).last?.text
+            guard changed || !incoming.isEmpty else { return }
+            let merged = rows + pending
+            if reduceMotion {
+                messages = merged
+            } else {
+                withAnimation(Motion.appear) { messages = merged }
+            }
+            if let last = incoming.last {
+                model.noteIncoming(target, text: last.text, kind: last.kind, time: last.sentAt)
+                Haptics.light()
+            }
+            if !incoming.isEmpty { await model.markRead(target) }
+        } catch {
+            // тихо: следующая попытка через 1.4 с
+        }
+    }
+
+    private func sendText() {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        text = ""
+        Haptics.medium()
+        let tempId: Int64 = -Int64(Date().timeIntervalSince1970 * 1000) - Int64.random(in: 0...999)
+        let pending = ChatMessage(id: tempId, from: myName, text: raw, kind: "text", sentAt: nowISO(), mine: true, pending: true, read: false)
+        if reduceMotion {
+            messages.append(pending)
+        } else {
+            withAnimation(Motion.send) { messages.append(pending) }
+        }
+        atBottom = true
+        Task {
+            do {
+                let real = try await model.sendText(raw, to: target)
+                await MainActor.run {
+                    if reduceMotion {
+                        messages.removeAll { $0.id == tempId }
+                        if !messages.contains(where: { $0.id == real.id }) { messages.append(real) }
+                    } else {
+                        withAnimation(Motion.send) {
+                            messages.removeAll { $0.id == tempId }
+                            if !messages.contains(where: { $0.id == real.id }) { messages.append(real) }
+                        }
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    messages.removeAll { $0.id == tempId }
+                    text = raw
+                    if let e = error as? APIError {
+                        model.showToast(e.message, icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                    } else {
+                        model.showToast("Не удалось отправить сообщение", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                    }
+                    Haptics.error()
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Строка сообщения
+
+struct MessageRow: View {
+    let message: ChatMessage
+    let target: ChatTarget
+    let isChannel: Bool
+    let myName: String
+    let reduceMotion: Bool
+    let onOpenGift: (String) -> Void
+    let onOpenWeb: () -> Void
+
+    private var mine: Bool { message.mine }
+    private var isGift: Bool { message.kind == "gift" }
+    private var isText: Bool { message.kind == "text" }
+    private var parsedGift: ParsedGift? { isGift ? parseGift(message.text) : nil }
+
+    var body: some View {
+        if isChannel {
+            channelPost
+        } else {
+            bubbleRow
+        }
+    }
+
+    private var bubbleRow: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            if mine { Spacer(minLength: 46) }
+            VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+                if !mine && target.isGroup && !message.from.isEmpty && message.from != target.title {
+                    Text(message.from)
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(authorColor(message.from))
+                        .padding(.leading, 6)
+                }
+                bubbleContent
+                    .contextMenu {
+                        if isText {
+                            Button {
+                                UIPasteboard.general.string = message.text
+                                Haptics.light()
+                            } label: { Label("Копировать текст", systemImage: "doc.on.doc") }
+                        }
+                        Button {
+                            onOpenWeb()
+                        } label: { Label("Открыть в веб-версии", systemImage: "safari") }
+                    }
+                HStack(spacing: 4) {
+                    Text(Fmt.messageTime(message.sentAt))
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(mine ? Color.white.opacity(0.72) : Sandi.faint)
+                    if message.pending {
+                        ProgressView().scaleEffect(0.45).tint(mine ? .white : Sandi.accent)
+                    } else if mine {
+                        Image(systemName: (message.read ?? false) ? "checkmark" : "checkmark")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(Color.white.opacity(0.75))
+                    }
+                }
+                .padding(.horizontal, 6)
+            }
+            if !mine { Spacer(minLength: 46) }
+        }
+    }
+
+    @ViewBuilder
+    private var bubbleContent: some View {
+        if let g = parsedGift {
+            GiftBubble(gift: g, mine: mine, onOpen: { onOpenGift(g.giftId) })
+        } else if isText {
+            Text(message.text)
+                .font(.system(size: 16, weight: .regular, design: .rounded))
+                .foregroundStyle(mine ? Color.white : Sandi.text)
+                .multilineTextAlignment(.leading)
+                .textSelection(.enabled)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .background {
+                    if mine {
+                        RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Sandi.bubbleOut)
+                    } else {
+                        RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.white.opacity(0.082))
+                    }
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(mine ? Color.white.opacity(0.18) : Color.white.opacity(0.09), lineWidth: 0.7)
+                )
+                .sandiShadow(0.35)
+        } else {
+            HStack(spacing: 9) {
+                Image(systemName: mediaIcon(message.kind))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Sandi.accent3)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(previewText(kind: message.kind, text: message.text))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(mine ? Color.white : Sandi.text)
+                        .lineLimit(1)
+                    Text("Открыть в веб-версии").font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(mine ? Color.white.opacity(0.75) : Sandi.muted)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(mine ? AnyShapeStyle(Sandi.bubbleOut) : AnyShapeStyle(Color.white.opacity(0.082))))
+            .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7))
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .onTapGesture { onOpenWeb() }
+        }
+    }
+
+    private var channelPost: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !message.from.isEmpty && message.from != target.title {
+                Text(message.from)
+                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(Sandi.accent3)
+            }
+            if let g = parsedGift {
+                GiftBubble(gift: g, mine: false, onOpen: { onOpenGift(g.giftId) })
+            } else if isText {
+                Text(message.text)
+                    .font(.system(size: 16, weight: .regular, design: .rounded))
+                    .foregroundStyle(Sandi.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 9) {
+                    Image(systemName: mediaIcon(message.kind)).foregroundStyle(Sandi.accent3)
+                    Text(previewText(kind: message.kind, text: message.text)).font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.text)
+                    Spacer(minLength: 0)
+                    Button("Открыть") { onOpenWeb() }.font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Sandi.accent3)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.06)))
+            }
+            HStack(spacing: 6) {
+                Text(Fmt.messageTime(message.sentAt))
+                if message.mine {
+                    Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy))
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+            .foregroundStyle(Sandi.faint)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 0.7))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+    }
+
+    private func mediaIcon(_ kind: String) -> String {
+        switch kind {
+        case "photo": return "photo.fill"
+        case "video": return "video.fill"
+        case "voice": return "waveform"
+        case "circle": return "video.circle.fill"
+        case "file": return "paperclip"
+        default: return "square.dashed"
+        }
+    }
+
+    private func authorColor(_ name: String) -> Color {
+        let palette: [Color] = [Color(hex: "5CC8FF"), Color(hex: "FFD166"), Color(hex: "FF8FA3"), Color(hex: "A78BFA"), Color(hex: "6EE7B7"), Color(hex: "FDBA74")]
+        var h: UInt64 = 5381
+        for b in name.utf8 { h = (h &* 33) &+ UInt64(b) }
+        return palette[Int(h % UInt64(palette.count))]
+    }
+}
+
+// MARK: - Пузырь подарка
+
+struct GiftBubble: View {
+    let gift: ParsedGift
+    let mine: Bool
+    let onOpen: () -> Void
+    @EnvironmentObject var model: AppModel
+
+    private var rarityColor: Color {
+        if !gift.rarity.isEmpty { return Sandi.rarityColor(gift.rarity) }
+        if let d = model.giftDef(gift.giftId) { return Sandi.rarityColor(d.rarity) }
+        return Sandi.gold
+    }
+
+    private var value: Int {
+        if gift.price > 0 { return model.giftValue(price: gift.price, backdropId: gift.backdropId, skinId: gift.skinId) }
+        return 0
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                GiftImage(id: gift.model.isEmpty ? gift.giftId : gift.model, size: 78)
+                    .shadow(color: rarityColor.opacity(0.5), radius: 14, x: 0, y: 4)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(gift.title)
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Sandi.text)
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        if !gift.rarity.isEmpty {
+                            Text(gift.rarity)
+                                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                .foregroundStyle(rarityColor)
+                                .padding(.horizontal, 6).padding(.vertical, 2.5)
+                                .background(Capsule().fill(rarityColor.opacity(0.16)))
+                        }
+                        if gift.num > 0 {
+                            Text("#\(gift.num)")
+                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(Sandi.muted)
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        if gift.backdropName != "Классика" && !gift.backdropName.isEmpty {
+                            Text(gift.backdropName).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.muted)
+                                .padding(.horizontal, 5).padding(.vertical, 2).background(Capsule().fill(Color.white.opacity(0.07)))
+                        }
+                        if gift.skinName != "Классика" && !gift.skinName.isEmpty {
+                            Text("✦ " + gift.skinName).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.gold)
+                                .padding(.horizontal, 5).padding(.vertical, 2).background(Capsule().fill(Sandi.gold.opacity(0.12)))
+                        }
+                    }
+                    if value > 0 {
+                        Text("Ценность \(Fmt.num(value)) scoins")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(rarityColor)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: 290, alignment: .leading)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 21, style: .continuous).fill(Color(hex: "11162E"))
+                RoundedRectangle(cornerRadius: 21, style: .continuous)
+                    .fill(LinearGradient(colors: [rarityColor.opacity(0.30), rarityColor.opacity(0.06), Color.clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: 21, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.clear], startPoint: .top, endPoint: .center))
+                    .padding(1)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(rarityColor.opacity(0.45), lineWidth: 1))
+        .shadow(color: rarityColor.opacity(0.28), radius: 16, x: 0, y: 8)
+        .contentShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+        .onTapGesture {
+            Haptics.light()
+            onOpen()
+        }
+    }
+}

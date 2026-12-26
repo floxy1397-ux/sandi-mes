@@ -374,6 +374,8 @@
   }
 
   /* ---------------- мини-модели «у ника» ---------------- */
+  // opts.items — displayGiftItems с сервера: [{ gift, skin, backdrop }] (оформление закреплённых «у ника»).
+  // Каждой мини-модели добавляем data-skin/data-backdrop — 2D-скин применяет gifts-skin.js (GiftSkin).
   function miniHtml(ids, emojis, opts) {
     opts = opts || {};
     var list = String(ids || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 3);
@@ -382,12 +384,25 @@
       if (emojis) return '<span class="' + cls + '" title="Подарки">' + esc(emojis) + '</span>';
       return "";
     }
+    var meta = {};
+    if (Array.isArray(opts.items)) {
+      opts.items.forEach(function (x) {
+        if (!x) return;
+        var gid = String(x.gift || x.giftId || x.id || "").trim().toLowerCase();
+        if (gid) meta[gid] = { skin: x.skin || x.skinId || "classic", backdrop: x.backdrop || x.backdropId || "classic" };
+      });
+    } else if (opts.items && typeof opts.items === "object") {
+      meta = opts.items;
+    }
     var out = list.map(function (id) {
       var it = catalog[id];
       var em = it ? (it.emoji || "🎁") : "🎁";
       var title = it ? it.title : id;
       if (failedMinis[id]) return '<span class="gmini-emoji" title="' + attr(title) + '">' + esc(em) + '</span>';
-      return '<img class="gmini" src="gifts/' + attr(id) + '.png" alt="' + attr(em) + '" title="' + attr(title) + '" data-emoji="' + attr(em) + '" data-mini-id="' + attr(id) + '" draggable="false" onerror="GiftsUI.miniFail(this)">';
+      var mi = meta[id] || meta[String(id).toLowerCase()] || {};
+      var sk = String(mi.skin || mi.skinId || "classic").trim().toLowerCase() || "classic";
+      var bd = String(mi.backdrop || mi.backdropId || "classic").trim().toLowerCase() || "classic";
+      return '<img class="gmini" src="gifts/' + attr(id) + '.png" alt="' + attr(em) + '" title="' + attr(title) + '" data-emoji="' + attr(em) + '" data-mini-id="' + attr(id) + '" data-skin="' + attr(sk) + '" data-backdrop="' + attr(bd) + '" draggable="false" onerror="GiftsUI.miniFail(this)">';
     }).join("");
     return '<span class="' + cls + ' pgifts-3d" title="Подарки">' + out + '</span>';
   }

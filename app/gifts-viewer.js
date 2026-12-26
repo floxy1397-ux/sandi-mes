@@ -20,6 +20,7 @@ let abortCtl = null;
 let closingTimer = 0;
 let prevFocus = null;
 let current = null;
+let activeSkin = "classic"; // стиль, примеренный в открытом 3D-просмотре (клик по списку стилей)
 
 function el(id) { return overlay ? overlay.querySelector(id) : null; }
 
@@ -57,10 +58,12 @@ function valueTablesHtml(g, ctx) {
     const on = b.id === curBd && g.backdrop !== "showcase";
     return `<span class="gv-vopt${on ? " on" : ""}"><i class="gv-dot" style="--c1:${esc(b.from)};--c2:${esc(b.to)}"></i><b>${esc(b.name)}</b><em>${pct(b.bonus)}</em><span>${fmtNum(val)}</span></span>`;
   }).join("");
+  // Стили кликабельны: примеряют все 14 скинов (включая «Классику») на любом подарке в 3D
+  // и в 2D-фолбэке. Разметка — кнопки data-vskin; обработчик в openGiftViewer/applyViewerSkin.
   const skRows = sks.map((s) => {
     const val = Math.round(price * (1 + cb) * (1 + (+s.bonus || 0)));
     const on = s.id === curSk;
-    return `<span class="gv-vopt${on ? " on" : ""}"><i class="gv-dot" style="--c1:${esc(s.from)};--c2:${esc(s.to)}"></i><b>${esc(s.name)}</b><em>${pct(s.bonus)}</em><span>${fmtNum(val)}</span></span>`;
+    return `<button type="button" class="gv-vopt gv-vopt--sk${on ? " on" : ""}" data-vskin="${esc(s.id)}" aria-pressed="${on ? "true" : "false"}" title="Примерить стиль «${esc(s.name)}»"><i class="gv-dot" style="--c1:${esc(s.from)};--c2:${esc(s.to)}"></i><b>${esc(s.name)}</b><em>${pct(s.bonus)}</em><span>${fmtNum(val)}</span></button>`;
   }).join("");
   const openAttr = ctx === "catalog" || ctx === "preview" ? " open" : "";
   const curBdTxt = g.backdrop === "showcase" ? "витрина" : esc(g.backdropName || "—");
@@ -116,7 +119,7 @@ function buildHtml(opts) {
       <canvas id="gviewCanvas" aria-label="3D-модель подарка «${esc(g.title)}»"></canvas>
       <div class="gview-fallback" id="gviewFallback" hidden>
         <span class="gview-fb-emoji">${esc(g.emoji)}</span>
-        <img class="gview-fb-img" src="gifts/${esc(g.model || g.giftId)}.png" alt="" draggable="false">
+        <img class="gview-fb-img" src="gifts/${esc(g.model || g.giftId)}.png" alt="" draggable="false" data-gift-id="${esc(g.model || g.giftId)}" data-gift-skin="${esc(g.skin || "classic")}" data-gift-backdrop="${esc(g.backdrop || "classic")}">
         <small>3D-модель недоступна на этом устройстве</small>
       </div>
       <div class="gview-loading" id="gviewLoading"><i class="gview-spin"></i><span>Собираем 3D…</span></div>
@@ -157,9 +160,45 @@ function showFallback(reason) {
   if (reason) console.warn("[gifts-viewer] 3D fallback:", reason);
 }
 
+// Примерка стиля в открытом просмотре: applySkin идемпотентен (classic = возврат к базе),
+// поэтому один и тот же подарок можно перекрашивать во все 14 скинов без пересборки сцены.
+function applyViewerSkin(skinId) {
+  const gift = current && current.gift;
+  if (!gift || !overlay) return;
+  skinId = String(skinId || "classic").trim().toLowerCase() || "classic";
+  activeSkin = skinId;
+  const S = sg();
+  const def = skinId === "classic" ? null : ((S.SKINS || []).find((s) => s.id === skinId) || { id: skinId });
+  if (modelRoot && typeof Kit.applySkin === "function") {
+    try { Kit.applySkin(modelRoot, def); } catch (e) { console.warn("[gifts-viewer] applySkin:", e); }
+  }
+  // 2D-фолбэк (если WebGL/3D недоступны): перекрашиваем PNG через GiftSkin
+  const fb = el(".gview-fb-img");
+  if (fb) {
+    if (fb.getAttribute("data-gift-skin") !== skinId) {
+      fb.setAttribute("data-gift-skin", skinId);
+      try { if (window.GiftSkin) window.GiftSkin.enhance(overlay, true); } catch (e) { }
+    }
+  }
+  // подсветка выбранного стиля и чип в шапке
+  overlay.querySelectorAll("[data-vskin]").forEach((b) => {
+    const on = b.getAttribute("data-vskin") === skinId;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const chip = el(".gv-skin");
+  if (chip) {
+    const sd = (S.SKINS || []).find((s) => s.id === skinId);
+    chip.style.setProperty("--sfrom", (sd && sd.from) || "#94A3B8");
+    chip.style.setProperty("--sto", (sd && sd.to) || "#E2E8F0");
+    chip.innerHTML = `<i class="gv-dot" style="--c1:${esc((sd && sd.from) || "#94A3B8")};--c2:${esc((sd && sd.to) || "#E2E8F0")}"></i>${esc((sd && sd.name) || "Классика")}`;
+  }
+}
+
 function start3d(gift) {
   const canvas = el("#gviewCanvas");
   const stageEl = el("#gviewStage");
+  activeSkin = String(gift.skin || "classic").trim().toLowerCase() || "classic";
   if (!canvas || !stageEl) throw new Error("no canvas");
   const recipe = getRecipe(gift.giftId || gift.model);
   if (!recipe) throw new Error("no recipe for " + (gift.giftId || gift.model));
@@ -272,6 +311,7 @@ export function openGiftViewer(opts) {
     current = opts;
     prevFocus = document.activeElement;
     abortCtl = new AbortController();
+    activeSkin = String(opts.gift.skin || "classic").trim().toLowerCase() || "classic";
 
     const node = document.createElement("div");
     node.className = "gview";
@@ -289,6 +329,11 @@ export function openGiftViewer(opts) {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { e.preventDefault(); closeGiftViewer(); }
     }, { signal: abortCtl.signal });
+
+    // примерка стилей: 14 скинов на любом подарке (клик по строке в «Ценность фонов и стилей»)
+    node.querySelectorAll("[data-vskin]").forEach((b) => b.addEventListener("click", () => {
+      applyViewerSkin(b.getAttribute("data-vskin"));
+    }));
 
     // кнопки действий по контексту
     node.querySelectorAll("[data-gact]").forEach((b) => b.addEventListener("click", () => {

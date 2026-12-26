@@ -281,6 +281,7 @@ function sessionExpired() {
 // ---------------- главный экран ----------------
 async function startMain() {
   me = await api("/me");
+  me.displayGiftItems = Array.isArray(me.displayGiftItems) ? me.displayGiftItems : [];
   if (!me.username) { $("#auth").classList.remove("hidden"); return showStep("nameForm"); }
   $("#auth").classList.add("hidden"); $("#main").classList.remove("hidden");
   $("#meBtn").innerHTML = avatarHtml(me.avatar, me.username, 40); fillImages($("#meBtn"));
@@ -310,6 +311,7 @@ async function loadChats() {
   const upsert = (key, data) => { seen.add(key); const old = chats.get(key) || {}; chats.set(key, Object.assign(old, data, { key })); };
   for (const c of people || []) upsert(c.username, {
     type: "user", username: c.username, title: c.username, avatar: c.avatar, online: c.online, lastSeen: c.lastSeen, gifts: c.displayGifts || "", giftIds: c.displayGiftIds || "",
+    displayGiftItems: c.displayGiftItems || [],
     isBot: !!c.isBot,
     saved: c.username.toLowerCase() === me.username.toLowerCase(), lastAt: c.lastAt,
     preview: preview(c.lastKind, c.lastText, c.lastFromMe && c.username.toLowerCase() !== me.username.toLowerCase()),
@@ -342,7 +344,7 @@ function sortedChats() {
 function giftMini(c) {
   if (!c) return "";
   if (!c.giftIds && !c.gifts) return "";
-  if (window.GiftsUI) return GiftsUI.miniHtml(c.giftIds, c.gifts);
+  if (window.GiftsUI) return GiftsUI.miniHtml(c.giftIds, c.gifts, { items: c.displayGiftItems });
   return c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "";
 }
 function itemHtml(c, extra = "") {
@@ -444,7 +446,7 @@ async function openChat(key, fromHistory) {
     noMore = msgs.length < 50;
     renderMsgs(true);
     markRead();
-    if (c.type === "user" && !c.saved) api("/users/" + encodeURIComponent(c.username)).then(p => { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; if (p.displayGifts != null) c.gifts = p.displayGifts; if (p.displayGiftIds != null) c.giftIds = p.displayGiftIds; renderHead(); renderList(); }).catch(() => {});
+    if (c.type === "user" && !c.saved) api("/users/" + encodeURIComponent(c.username)).then(p => { c.online = p.online; c.lastSeen = p.lastSeen; c.avatar = p.avatar; if (p.displayGifts != null) c.gifts = p.displayGifts; if (p.displayGiftIds != null) c.giftIds = p.displayGiftIds; if (p.displayGiftItems != null) c.displayGiftItems = p.displayGiftItems; renderHead(); renderList(); }).catch(() => {});
     // бот ли собеседник: публичная инфа (описание, команды) — один раз, с кэшем
     if (c.type === "user" && !c.saved) lookupBot(c.username).then(b => {
       if (seq !== openSeq || current !== c) return;
@@ -1089,7 +1091,7 @@ async function openInfo() {
     const about = c.saved ? "Заметки и сохранённые сообщения. Видите только вы."
       : isBot ? esc((c.bot?.description || "").trim() || "бот · отвечает в чате")
       : roleLabel(c.username) || esc(lastSeenText(c.online, c.lastSeen));
-    const miniNow = c.saved ? GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true }) : GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true });
+    const miniNow = c.saved ? GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems }) : GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true, items: c.displayGiftItems });
     openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)}${isBot ? ` <span class="bot-tag">бот</span>` : ""} ${badgeFor(c)}</h3>
       <p class="note">${about}</p>${miniNow ? `<div class="info-gifts" id="infoGifts">${miniNow}</div>` : `<div class="info-gifts" id="infoGifts"></div>`}</div>
         ${isBot && botCmds.length ? botCmdsHtml(c.bot) : ""}
@@ -1133,7 +1135,8 @@ async function openInfo() {
       if (!p) return;
       if (p.displayGifts != null) c.gifts = p.displayGifts;
       if (p.displayGiftIds != null) c.giftIds = p.displayGiftIds;
-      const box = $("#infoGifts"); if (box) box.innerHTML = GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true });
+      if (p.displayGiftItems != null) c.displayGiftItems = p.displayGiftItems;
+      const box = $("#infoGifts"); if (box) box.innerHTML = GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true, items: c.displayGiftItems });
       renderHead(); renderList();
     }).catch(() => {});
   }
@@ -1155,7 +1158,7 @@ async function openComments(postId) {
 }
 
 function openProfile() {
-  const profMini = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+  const profMini = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
   const profRole = roleLabel(me.username);
   openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${profRole ? `<p class="note" style="margin:6px 0 0">${esc(profRole)}</p>` : ""}${profMini ? `<div class="info-gifts prof-gifts" id="profGifts">${profMini}</div>` : ""}</div>
     <button class="rowbtn" id="pAvatar">🎨 <span>Сменить аватарку</span></button>
@@ -2086,13 +2089,14 @@ async function giftsSyncMe() {
     if (!m) return;
     me.displayGifts = m.displayGifts || "";
     me.displayGiftIds = m.displayGiftIds || "";
+    me.displayGiftItems = Array.isArray(m.displayGiftItems) ? m.displayGiftItems : [];
     const own = chats.get(me.username);
-    if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; }
+    if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; own.displayGiftItems = me.displayGiftItems; }
     renderList();
     if (current && current.type === "user" && current.username === me.username) {
-      current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; renderHead();
+      current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; current.displayGiftItems = me.displayGiftItems; renderHead();
     }
-    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
   } catch {}
 }
 
@@ -2238,11 +2242,12 @@ async function giftsTogglePin(giftId) {
     const r = await post("/me/display-gifts", { gifts: list });
     me.displayGiftIds = r.displayGiftIds != null ? r.displayGiftIds : list.join(",");
     if (r.displayGifts != null) me.displayGifts = r.displayGifts;
-    const own = chats.get(me.username); if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; }
+    if (Array.isArray(r.displayGiftItems)) me.displayGiftItems = r.displayGiftItems;
+    const own = chats.get(me.username); if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; own.displayGiftItems = me.displayGiftItems; }
     renderList();
-    if (current && current.type === "user" && current.username === me.username) { current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; renderHead(); }
-    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
-    const prof = $("#profGifts"); if (prof) prof.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true });
+    if (current && current.type === "user" && current.username === me.username) { current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; current.displayGiftItems = me.displayGiftItems; renderHead(); }
+    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
+    const prof = $("#profGifts"); if (prof) prof.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
     toast(me.displayGiftIds ? "Подарок у ника" : "Ник без подарков", me.displayGifts ? "У ника: " + me.displayGifts : "Подарки у ника скрыты", { ms: 2600 });
     if (giftsSheetOpen() && giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true });
   } catch (e) { toast("Не вышло", e.message || "Попробуйте ещё раз", { err: true }); }
@@ -2437,7 +2442,7 @@ function giftDressHtml(st) {
   <div class="gd-card" role="document">
     <button type="button" class="gd-x" data-gd-close aria-label="Закрыть">✕</button>
     <div class="gd-head">
-      <div class="gd-art"><img src="gifts/${esc(norm.model || norm.giftId)}.png" alt="" draggable="false" onerror="this.style.display='none'"><span>${esc(norm.emoji || "🎁")}</span></div>
+      <div class="gd-art"><img src="gifts/${esc(norm.model || norm.giftId)}.png" alt="" draggable="false" onerror="this.style.display='none'" data-gift-id="${esc(norm.model || norm.giftId)}" data-gift-skin="${esc(st.sk)}" data-gift-backdrop="${esc(st.bd)}"><span>${esc(norm.emoji || "🎁")}</span></div>
       <div class="gd-title">
         <h3>${st.mode === "send" ? "Оформить подарок" : "Стиль и фон"}</h3>
         <b>${esc(norm.title)} <em>${esc(norm.rarity)}</em></b>

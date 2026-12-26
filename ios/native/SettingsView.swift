@@ -1,622 +1,353 @@
 import SwiftUI
-import Foundation
 
-// MARK: - Настройки Sandi
+// MARK: - Настройки (нативные; веб — только для ещё не портированных функций)
 
-/// Шторка «Настройки»: нативные переключатели (полный режим, снег), нативный промокод,
-/// быстрый доступ к старым функциям веб-версии (через `WebTarget.js`) и опасная зона.
-///
-/// Открывается как `.sheet` из чат-листа, чата и профиля; `AppModel` передаётся
-/// вызывающим через `.environmentObject(model)`. `presentationDetents` задаются здесь,
-/// поэтому вызывающему достаточно `SettingsView().environmentObject(model)`.
 struct SettingsView: View {
-    @EnvironmentObject var model: AppModel
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage("sandi.snow") private var snowOn = true
     @AppStorage("sandi.fullmode") private var fullMode = false
+    @AppStorage("sandi.notifySound") private var notifySound = true
+    @AppStorage("sandi.notifyHaptics") private var notifyHaptics = true
 
+    @State private var sheet: SettingsSheet?
+    @State private var promoText = ""
+    @State private var promoBusy = false
+    @State private var promoMessage: String?
+    @State private var promoOK = false
+    @State private var showLogout = false
     @State private var appeared = false
-    @State private var showLogoutConfirm = false
 
-    // MARK: - Body
+    private var username: String {
+        (model.me?.username ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var displayName: String {
+        username.isEmpty ? "Без имени" : username
+    }
+    private var balanceText: String {
+        model.infinite ? "∞ scoins" : Fmt.coins(model.coins)
+    }
 
     var body: some View {
         ZStack {
             SandiBackground()
-
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 18) {
                     profileCard
                         .settingsReveal(appeared, index: 0, reduceMotion: reduceMotion)
-                    nativeSection
+
+                    section("Общение", subtitle: "Контакты, новые чаты, ИИ и уведомления") {
+                        SettingsActionRow(icon: "person.2.fill", title: "Контакты (кто онлайн)", subtitle: "Люди из ваших чатов и их статус", tint: Sandi.success) { sheet = .contacts }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "person.badge.plus", title: "Новый чат", subtitle: "Поиск людей по @username", tint: Sandi.accent3) { sheet = .newChat }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "person.3.fill", title: "Новая группа", subtitle: "Название и участники", tint: Sandi.accent) { sheet = .createGroup }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "megaphone.fill", title: "Новый канал", subtitle: "Публичный или приватный", tint: Sandi.accent2) { sheet = .createChannel }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "sparkles", title: "ИИ-помощник", subtitle: "Ответит по вашей переписке", tint: Sandi.accent2) { sheet = .ai }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "bell.fill", title: "Уведомления", subtitle: model.notices.isEmpty ? "Пока пусто" : "\(model.notices.count) новых", tint: Sandi.gold, badge: model.notices.isEmpty ? nil : "\(model.notices.count)") { sheet = .notifications }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "hand.raised.fill", title: "Заблокированные", subtitle: "Кого вы заблокировали", tint: Sandi.danger) { sheet = .blocked }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "person.crop.circle", title: "Редактировать профиль", subtitle: "Аватар, @username, пароль, витрина", tint: Sandi.accent3) { sheet = .editProfile }
+                    }
+
+                    section("Внешний вид и уведомления", subtitle: "Нативные настройки приложения") {
+                        SettingsToggleRow(icon: "snowflake", title: "Снег в чатах", subtitle: "Как в старой версии Sandi", tint: Sandi.accent3, isOn: $snowOn)
+                        SettingsRowDivider()
+                        SettingsToggleRow(icon: "speaker.wave.2.fill", title: "Звук новых сообщений", subtitle: "Короткий сигнал при входящем", tint: Sandi.accent, isOn: $notifySound)
+                        SettingsRowDivider()
+                        SettingsToggleRow(icon: "iphone.radiowaves.left.and.right", title: "Вибрация", subtitle: "Лёгкая отдача при входящем", tint: Sandi.accent2, isOn: $notifyHaptics)
+                    }
+
+                    promoCard
                         .settingsReveal(appeared, index: 1, reduceMotion: reduceMotion)
-                    communicationSection
-                        .settingsReveal(appeared, index: 2, reduceMotion: reduceMotion)
-                    accountSection
-                        .settingsReveal(appeared, index: 3, reduceMotion: reduceMotion)
-                    documentsSection
-                        .settingsReveal(appeared, index: 4, reduceMotion: reduceMotion)
-                    aboutSection
-                        .settingsReveal(appeared, index: 5, reduceMotion: reduceMotion)
-                    dangerSection
-                        .settingsReveal(appeared, index: 6, reduceMotion: reduceMotion)
-                    footer
-                        .settingsReveal(appeared, index: 7, reduceMotion: reduceMotion)
+
+                    section("Полный режим", subtitle: "Как старая IPA — всё на одном экране") {
+                        SettingsToggleRow(icon: "rectangle.stack.fill", title: "Полный режим (старая веб-версия)", subtitle: "Все веб-функции на одном экране; выйти — «назад» в шапке", tint: Sandi.accent2, isOn: fullModeBinding)
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "safari.fill", title: "Полная версия (веб)", subtitle: "Открыть всё веб-приложение Sandi", tint: Sandi.accent3) {
+                            openWeb("Sandi · полная версия", js: nil)
+                        }
+                    }
+
+                    section("Веб-функции (пока не нативно)", subtitle: "Работают на веб-движке, как в старой версии — открываются сразу на нужном экране") {
+                        SettingsActionRow(icon: "phone.fill", title: "Звонки (журнал)", subtitle: "Аудио- и видеозвонки — из шапки чата", tint: Sandi.success) {
+                            openWeb("Звонки", js: "document.querySelector('[data-tab=\"calls\"]')?.click()")
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "play.circle.fill", title: "Истории", subtitle: "Смотреть и добавлять истории", tint: Sandi.accent2) {
+                            openWeb("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()")
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "paintbrush.fill", title: "Обои, тема, язык, размер текста", subtitle: "Оформление веб-версии", tint: Sandi.gold) {
+                            openWeb("Оформление", js: "openSettings({ page: true })")
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "cpu", title: "Редактор ботов", subtitle: "Создание и настройка ИИ-ботов", tint: Sandi.accent3) {
+                            openWeb("Боты", js: "openBots()")
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "cube.fill", title: "3D-подарки", subtitle: "3D-просмотр — в веб-версии", tint: Sandi.accent) {
+                            openWeb("Подарки 3D", js: nil)
+                        }
+                        Text("Всё остальное уже нативно: чаты и текст, подарки, фото/файлы/голосовые/стикеры, контакты, новый чат, группы и каналы, профиль, блокировки, ИИ-помощник, уведомления, снег, промокоды. Звонки (WebRTC), кружки (камера), истории, 3D и редактор ботов — следующие на очереди.")
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(Sandi.faint)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
+                    }
+
+                    section("О приложении", subtitle: "Sandi для iPhone") {
+                        HStack(spacing: 12) {
+                            AppLogo(size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sandi \(SandiConfig.appVersion) (\(SandiConfig.appBuild))")
+                                    .font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Sandi.text)
+                                Text("нативное приложение + веб-функции")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "doc.text.fill", title: "Правила использования", tint: Sandi.gold) {
+                            openWeb("Правила", js: nil, url: SandiConfig.server + "/terms.html")
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "hand.raised.fill", title: "Политика конфиденциальности", tint: Sandi.success) {
+                            openWeb("Политика", js: nil, url: SandiConfig.server + "/privacy.html")
+                        }
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "globe", title: "Сайт Sandi", tint: Sandi.accent2) {
+                            openWeb("Сайт Sandi", js: nil, url: SandiConfig.server + "/")
+                        }
+                    }
+
+                    Button {
+                        Haptics.medium()
+                        showLogout = true
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "rectangle.portrait.and.arrow.right")
+                            Text("Выйти из аккаунта").font(.system(size: 15, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(Sandi.danger)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressScaleStyle(scale: 0.97))
+                    .sandiGlassCapsule()
+                    .padding(.top, 2)
+
+                    Text("Sandi · \(SandiConfig.appVersion) · сборка Xcode 27.1 / iOS 27.1 · аккаунт и переписка на сервере")
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .foregroundStyle(Sandi.faint)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.bottom, 14)
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 6)
-                .padding(.bottom, 38)
+                .padding(.top, 8)
             }
-            .scrollDismissesKeyboard(.interactively)
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            header
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .preferredColorScheme(.dark)
+        .tint(Sandi.accent3)
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .contacts: ContactsView().environmentObject(model)
+            case .newChat: NewChatView().environmentObject(model)
+            case .createGroup: CreateGroupView().environmentObject(model)
+            case .createChannel: CreateChannelView().environmentObject(model)
+            case .ai: AIAssistantView().environmentObject(model)
+            case .notifications: NotificationsView().environmentObject(model)
+            case .blocked: BlockedView().environmentObject(model)
+            case .editProfile: EditProfileView().environmentObject(model)
+            }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Sandi.bg)
-        .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+        .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogout, titleVisibility: .visible) {
             Button("Выйти", role: .destructive) {
                 Haptics.medium()
                 dismiss()
-                // Сначала закрываем шторку, затем RootView показывает экран входа.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    model.logout()
-                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { model.logout() }
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Вы сможете снова войти с тем же email. Аккаунт, переписка, подарки и боты останутся на сервере.")
+            Text("Вы сможете снова войти с тем же email. Переписка, подарки и боты останутся на сервере.")
         }
-        .onAppear {
-            if !appeared { appeared = true }
-        }
+        .onAppear { appeared = true }
     }
 
     // MARK: - Шапка
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Настройки")
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Sandi.text)
-                Text("Sandi \(SandiConfig.appVersion) · все функции")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Sandi.faint)
+                Text("Настройки").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundStyle(Sandi.text)
+                Text("Sandi \(SandiConfig.appVersion) · всё под рукой").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.faint)
             }
             Spacer(minLength: 6)
-            doneButton
+            SoftButton(title: "Готово", systemImage: "checkmark", tint: Sandi.text) { dismiss() }
+                .frame(width: 118)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
         .padding(.bottom, 8)
         .background(
-            LinearGradient(
-                colors: [Sandi.bg.opacity(0.90), Sandi.bg.opacity(0.64), Sandi.bg.opacity(0)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
+            LinearGradient(colors: [Sandi.bg.opacity(0.9), Sandi.bg.opacity(0.62), Sandi.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
         )
     }
 
-    private var doneButton: some View {
-        Button {
-            Haptics.light()
-            dismiss()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .heavy))
-                Text("Готово")
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-            }
-            .foregroundStyle(Sandi.text)
-            .padding(.horizontal, 14)
-            .frame(height: 38)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.95))
-        .sandiGlassCapsule(interactive: true)
-        .accessibilityLabel("Готово — закрыть настройки")
-    }
-
-    // MARK: - Профиль (кратко)
+    // MARK: - Карточка профиля
 
     private var profileCard: some View {
-        SettingsProfileCard {
-            openProfileTab()
-        }
-    }
-
-    // MARK: - Настройки (нативно)
-
-    private var nativeSection: some View {
-        SettingsSection(title: "Основное", subtitle: "нативно") {
-            VStack(spacing: 10) {
-                VStack(spacing: 0) {
-                    SettingsToggleRow(
-                        icon: "rectangle.stack.fill",
-                        title: "Полный режим (как в старой версии)",
-                        subtitle: "Всё веб-приложение Sandi на одном экране",
-                        tint: Sandi.accent2,
-                        isOn: fullModeBinding,
-                        footnote: "Включите, если нужны все старые функции на одном экране; выйти обратно — кнопка «назад» в шапке веб-режима."
-                    )
-                    SettingsRowDivider()
-                    SettingsToggleRow(
-                        icon: "snowflake",
-                        title: "Снег в чатах",
-                        subtitle: "Белые снежинки на фоне — как в старой версии",
-                        tint: Sandi.accent3,
-                        isOn: snowBinding
-                    )
+        HStack(spacing: 13) {
+            AvatarView(
+                title: displayName,
+                imageId: AppModel.avatarImageId(model.me?.avatar),
+                token: model.token,
+                size: 62,
+                emoji: AppModel.avatarEmoji(model.me?.avatar)
+            )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(displayName).font(.system(size: 19, weight: .heavy, design: .rounded)).foregroundStyle(Sandi.text).lineLimit(1)
+                Text(username.isEmpty ? "Без @username" : "@" + username)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.muted)
+                HStack(spacing: 6) {
+                    Image(systemName: model.infinite ? "infinity" : "circle.hexagongrid.fill")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(balanceText).font(.system(size: 13, weight: .bold, design: .rounded))
                 }
-                .sandiGlassCard(radius: 24)
-
-                SettingsPromoCard()
+                .foregroundStyle(model.infinite ? Sandi.gold : Sandi.accent3)
             }
-        }
-    }
-
-    // MARK: - Старые функции: общение и контент
-
-    private var communicationSection: some View {
-        SettingsSection(title: "Старые функции", subtitle: "откроются в веб-режиме") {
-            VStack(spacing: 0) {
-                ForEach(Array(SettingsView.communicationItems.enumerated()), id: \.element.id) { pair in
-                    webRow(pair.element)
-                    if pair.offset < SettingsView.communicationItems.count - 1 {
-                        SettingsRowDivider()
-                    }
-                }
-            }
-            .sandiGlassCard(radius: 24)
-        }
-    }
-
-    // MARK: - Старые функции: оформление и аккаунт
-
-    private var accountSection: some View {
-        SettingsSection(title: "Оформление и аккаунт", subtitle: "откроются в веб-режиме") {
-            VStack(spacing: 0) {
-                ForEach(Array(SettingsView.accountItems.enumerated()), id: \.element.id) { pair in
-                    webRow(pair.element)
-                    SettingsRowDivider()
-                }
-                SettingsRow(
-                    icon: "rectangle.stack.fill",
-                    title: "Полная версия (веб)",
-                    subtitle: "Всё веб-приложение Sandi в этом окне — с кнопкой «назад»",
-                    tint: Sandi.accent2
-                ) {
-                    openFullWeb()
-                }
-            }
-            .sandiGlassCard(radius: 24)
-        }
-    }
-
-    private func webRow(_ item: SettingsWebItem) -> some View {
-        SettingsRow(
-            icon: item.icon,
-            title: item.title,
-            subtitle: item.subtitle,
-            tint: item.tint,
-            isDestructive: item.isDestructive
-        ) {
-            openFeature(item.title, item.js)
-        }
-    }
-
-    // MARK: - Документы и сайт
-
-    private var documentsSection: some View {
-        SettingsSection(title: "Документы и сайт", subtitle: "откроются внутри приложения") {
-            VStack(spacing: 0) {
-                SettingsRow(
-                    icon: "doc.text.fill",
-                    title: "Правила использования",
-                    subtitle: "Условия сервиса Sandi",
-                    tint: Sandi.gold
-                ) {
-                    openLink("Правила использования", url: SandiConfig.server + "/terms.html")
-                }
-                SettingsRowDivider()
-                SettingsRow(
-                    icon: "lock.fill",
-                    title: "Политика конфиденциальности",
-                    subtitle: "Как обрабатываются ваши данные",
-                    tint: Sandi.success
-                ) {
-                    openLink("Политика конфиденциальности", url: SandiConfig.server + "/privacy.html")
-                }
-                SettingsRowDivider()
-                SettingsRow(
-                    icon: "globe",
-                    title: "Сайт Sandi",
-                    subtitle: "Официальный сайт и загрузка приложения",
-                    tint: Sandi.accent2
-                ) {
-                    openLink("Сайт Sandi", url: SandiConfig.server + "/")
-                }
-            }
-            .sandiGlassCard(radius: 24)
-        }
-    }
-
-    // MARK: - О приложении
-
-    private var aboutSection: some View {
-        SettingsSection(title: "О приложении") {
-            aboutCard
-        }
-    }
-
-    private var aboutCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                AppLogo(size: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Sandi")
-                        .font(.system(size: 20, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Sandi.text)
-                    Text("мессенджер с ИИ-помощником")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(Sandi.muted)
-                }
-                Spacer(minLength: 0)
-            }
-
-            Rectangle()
-                .fill(Color.white.opacity(0.07))
-                .frame(height: 0.7)
-
-            VStack(spacing: 9) {
-                SettingsInfoRow(title: "Версия", value: "\(SandiConfig.appVersion) (\(SandiConfig.appBuild))")
-                SettingsInfoRow(title: "Сборка", value: "Xcode 27.1 / iOS 27.1")
-                SettingsInfoRow(title: "Режим", value: "нативное приложение + веб-режим")
-                SettingsInfoRow(title: "Сервер", value: serverHost)
-            }
+            Spacer(minLength: 0)
+            GlassIconButton(systemName: "pencil", size: 40) { sheet = .editProfile }
+                .accessibilityLabel("Редактировать профиль")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sandiGlassCard(radius: 26)
+    }
+
+    // MARK: - Промокод
+
+    private var promoCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Промокод", subtitle: "Пополняет баланс scoins — нативно, без веба")
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "ticket.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Sandi.gold)
+                    TextField("Код, например SANDI100", text: $promoText)
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Sandi.text)
+                        .tint(Sandi.accent3)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { redeem() }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 46)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 0.7))
+                Button {
+                    redeem()
+                } label: {
+                    if promoBusy {
+                        ProgressView().tint(.white).scaleEffect(0.8).frame(width: 46, height: 46)
+                    } else {
+                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .heavy)).foregroundStyle(.white).frame(width: 46, height: 46)
+                    }
+                }
+                .background(Circle().fill(Sandi.accentGradient))
+                .buttonStyle(PressScaleStyle(scale: 0.92))
+                .disabled(promoBusy || promoText.trimmingCharacters(in: .whitespaces).isEmpty)
+                .opacity(promoText.trimmingCharacters(in: .whitespaces).isEmpty ? 0.5 : 1)
+            }
+            if let msg = promoMessage, !msg.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: promoOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    Text(msg).font(.system(size: 12.5, weight: .semibold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(promoOK ? Sandi.success : Sandi.danger)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill((promoOK ? Sandi.success : Sandi.danger).opacity(0.12)))
+                .transition(.opacity)
+            }
+        }
+        .padding(14)
         .sandiGlassCard(radius: 24)
     }
 
-    private var serverHost: String {
-        URL(string: SandiConfig.server)?.host ?? SandiConfig.server
-    }
-
-    // MARK: - Опасная зона
-
-    private var dangerSection: some View {
-        SettingsSection(title: "Опасная зона") {
-            SettingsRow(
-                icon: "rectangle.portrait.and.arrow.right",
-                title: "Выйти из аккаунта",
-                subtitle: "Сеанс на этом устройстве · аккаунт и переписка останутся на сервере",
-                tint: Sandi.danger,
-                isDestructive: true,
-                showChevron: false
-            ) {
-                showLogoutConfirm = true
+    private func redeem() {
+        let code = promoText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty, !promoBusy else { return }
+        promoBusy = true
+        promoMessage = nil
+        Task { @MainActor in
+            let (ok, msg) = await model.redeemPromo(code)
+            promoBusy = false
+            promoOK = ok
+            withAnimation(Motion.appear) { promoMessage = msg }
+            if ok {
+                Haptics.success()
+                promoText = ""
+                model.showToast(msg, icon: "ticket.fill", color: Sandi.gold)
+            } else {
+                Haptics.error()
             }
-            .sandiGlassCard(radius: 24)
         }
     }
 
-    // MARK: - Подвал
+    // MARK: - Хелперы
 
-    private var footer: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: "safari.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Sandi.accent3)
-                    .padding(.top, 1)
-                    .accessibilityHidden(true)
-                Text("Звонки, истории, кружки, голосовой ввод, вложения, создание ботов и часть настроек работают в веб-режиме — это те же функции, что были в старой версии; снег, промокоды, профиль и настройки уже нативные.")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(Sandi.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(13)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.045)))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
-
-            Text("Sandi’ для iPhone · версия \(SandiConfig.appVersion) (\(SandiConfig.appBuild))")
-                .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                .foregroundStyle(Sandi.faint)
-                .multilineTextAlignment(.center)
-            Text("Сделано с заботой о вашей переписке")
-                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                .foregroundStyle(Sandi.faint.opacity(0.72))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 2)
-    }
-
-    // MARK: - Данные строк «старых функций»
-
-    /// Команды — по списку из задачи. Для профиля, блокировок и удаления аккаунта
-    /// используется `openSettings({ page: true })`: на странице настроек есть пункты
-    /// «Профиль и подарки» и «Заблокированные» (подсказка — в подзаголовке строки).
-    /// В веб-приложении есть и прямые функции `openProfile()` / `showBlockedList()`
-    /// (docs/IOS-FEATURE-PARITY.md, §7 и §12) — при желании их можно подставить сюда.
-    private static let communicationItems: [SettingsWebItem] = [
-        SettingsWebItem(
-            id: "new-chat",
-            icon: "person.badge.plus",
-            title: "Новый чат (поиск людей)",
-            subtitle: "Поиск людей и публичных каналов",
-            js: "document.querySelector('#search')?.focus()",
-            tint: Sandi.accent3
-        ),
-        SettingsWebItem(
-            id: "new-group",
-            icon: "person.3.fill",
-            title: "Новая группа",
-            subtitle: "Название, участники и правила",
-            js: "newGroup()",
-            tint: Sandi.accent
-        ),
-        SettingsWebItem(
-            id: "new-channel",
-            icon: "megaphone.fill",
-            title: "Новый канал",
-            subtitle: "Публичный или частный канал",
-            js: "newChannel()",
-            tint: Sandi.accent2
-        ),
-        SettingsWebItem(
-            id: "bots",
-            icon: "cpu",
-            title: "Мои боты / создать бота",
-            subtitle: "ИИ-создание, токены и список ботов",
-            js: "openBots()",
-            tint: Sandi.accent2
-        ),
-        SettingsWebItem(
-            id: "online",
-            icon: "circle.dashed",
-            title: "Контакты (кто онлайн)",
-            subtitle: "Кто из ваших чатов сейчас в сети",
-            js: "document.querySelector('#storiesBtn')?.click()",
-            tint: Sandi.success
-        ),
-        SettingsWebItem(
-            id: "stories",
-            icon: "play.circle.fill",
-            title: "Истории",
-            subtitle: "Смотреть истории; если пусто — добавить свою",
-            js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()",
-            tint: Sandi.accent2
-        ),
-        SettingsWebItem(
-            id: "add-story",
-            icon: "plus.circle.fill",
-            title: "Добавить историю",
-            subtitle: "Текст или фото — на 24 часа",
-            js: "addStory()",
-            tint: Sandi.gold
-        ),
-        SettingsWebItem(
-            id: "ai",
-            icon: "sparkles",
-            title: "ИИ-помощник",
-            subtitle: "Вопросы, идеи и помощь Sandi",
-            js: "document.querySelector('#aiBtn')?.click()",
-            tint: Sandi.accent2
-        ),
-        SettingsWebItem(
-            id: "calls",
-            icon: "phone.fill",
-            title: "Звонки (журнал)",
-            subtitle: "Журнал аудио- и видеозвонков",
-            js: "document.querySelector('[data-tab=\"calls\"]')?.click()",
-            tint: Sandi.success
-        ),
-        SettingsWebItem(
-            id: "notifications",
-            icon: "bell.fill",
-            title: "Уведомления (список)",
-            subtitle: "Последние уведомления Sandi",
-            js: "document.querySelector('#notifBtn')?.click()",
-            tint: Sandi.accent3
-        )
-    ]
-
-    private static let accountItems: [SettingsWebItem] = [
-        SettingsWebItem(
-            id: "look",
-            icon: "paintbrush.fill",
-            title: "Оформление, обои, тема, язык",
-            subtitle: "Обои, тема, акценты, размер текста, RU/EN",
-            js: "openSettings({ page: true })",
-            tint: Sandi.accent2
-        ),
-        SettingsWebItem(
-            id: "sound",
-            icon: "speaker.wave.2.fill",
-            title: "Настройки уведомлений / звук",
-            subtitle: "Push, вибрация, звук и проверка уведомления",
-            js: "openSettings({ page: true })",
-            tint: Sandi.accent3
-        ),
-        SettingsWebItem(
-            id: "promo-web",
-            icon: "ticket.fill",
-            title: "Промокоды (веб)",
-            subtitle: "Веб-окно промокода — запасной вариант",
-            js: "openPromo()",
-            tint: Sandi.gold
-        ),
-        SettingsWebItem(
-            id: "web-profile",
-            icon: "person.crop.circle.fill",
-            title: "Мой профиль в веб-версии",
-            subtitle: "В настройках → «Профиль и подарки»: аватар, юзернейм, пароль",
-            js: "openSettings({ page: true })",
-            tint: Sandi.accent3
-        ),
-        SettingsWebItem(
-            id: "blocked",
-            icon: "hand.raised.fill",
-            title: "Блокировки",
-            subtitle: "В настройках → «Заблокированные»: список и разблокировка",
-            js: "openSettings({ page: true })",
-            tint: Sandi.accent2
-        ),
-        SettingsWebItem(
-            id: "delete-account",
-            icon: "trash.fill",
-            title: "Удаление аккаунта",
-            subtitle: "Настройки → «Профиль и подарки» → «Удалить аккаунт» (необратимо)",
-            js: "openSettings({ page: true })",
-            tint: Sandi.danger,
-            isDestructive: true
-        )
-    ]
-
-    // MARK: - Действия
-
-    /// Полный режим: `RootView` сам переключается на веб-приложение Sandi, как в старой IPA.
-    /// `fullMode = true` ставим сразу (тумблер остаётся включённым), а шторку закрываем
-    /// чуть позже — на случай, если SwiftUI не успеет снять её сам при смене корня.
     private var fullModeBinding: Binding<Bool> {
         Binding(
             get: { fullMode },
             set: { newValue in
                 guard newValue != fullMode else { return }
                 Haptics.selection()
+                fullMode = newValue
                 if newValue {
-                    fullMode = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        dismiss()
-                    }
-                } else {
-                    fullMode = false
+                    // RootView переключится на полный веб-режим; закрываем лист.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { dismiss() }
                 }
             }
         )
     }
 
-    private var snowBinding: Binding<Bool> {
-        Binding(
-            get: { snowOn },
-            set: { newValue in
-                guard newValue != snowOn else { return }
-                Haptics.selection()
-                snowOn = newValue
-            }
-        )
-    }
-
-    /// Открыть старую веб-функцию: закрываем настройки и через 0.35 с выполняем JS.
-    /// `WebScreen` сам подставит токен и выполнит команду после загрузки веб-приложения
-    /// (примерно через 1.1 с после `didFinish`).
-    private func openFeature(_ title: String, _ js: String) {
+    private func openWeb(_ title: String, js: String?, url: String? = nil) {
         dismiss()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            model.openWeb(title, js: js)
+            model.openWeb(title, url: url, js: js)
         }
     }
 
-    /// Открыть веб-страницу (правила, политика, сайт) внутри приложения — как в ProfileView.
-    private func openLink(_ title: String, url: String) {
-        dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            model.openWeb(title, url: url)
-        }
-    }
-
-    /// «Полная версия (веб)»: веб-приложение открывается поверх нативного, с кнопкой «назад».
-    private func openFullWeb() {
-        dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            model.openWeb("Sandi · полная версия")
-        }
-    }
-
-    /// «Открыть профиль»: закрываем настройки и переходим на вкладку «Профиль».
-    /// Если настройки открыты из чата (стек не пуст) — сначала возвращаемся к корню.
-    private func openProfileTab() {
-        dismiss()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-            model.popToRoot()
-            withAnimation(Motion.tab) { model.tab = .profile }
+    @ViewBuilder
+    private func section<Content: View>(_ title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: title, subtitle: subtitle)
+            VStack(spacing: 0) { content() }
+                .sandiGlassCard(radius: 24)
         }
     }
 }
 
-// MARK: - Секция
+// MARK: - Вспомогательные строки
 
-/// Заголовок-капс + содержимое (обычно стеклянная карточка).
-private struct SettingsSection<Content: View>: View {
-    let title: String
-    var subtitle: String? = nil
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title.uppercased())
-                    .tracking(0.6)
-                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Sandi.faint)
-                Spacer(minLength: 6)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Sandi.faint.opacity(0.82))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-            .padding(.horizontal, 4)
-            content()
-        }
-    }
-}
-
-// MARK: - Иконка в цветном кружке
-
-private struct SettingsIconBadge: View {
-    let icon: String
-    var tint: Color = Sandi.accent3
-    var size: CGFloat = 34
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(tint.opacity(0.16))
-            Image(systemName: icon)
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(tint)
-        }
-        .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(tint.opacity(0.24), lineWidth: 0.7))
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Строка-действие
-
-private struct SettingsRow: View {
+private struct SettingsActionRow: View {
     let icon: String
     let title: String
     var subtitle: String? = nil
     var tint: Color = Sandi.accent3
-    var isDestructive: Bool = false
-    var showChevron: Bool = true
+    var badge: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -625,41 +356,30 @@ private struct SettingsRow: View {
             action()
         } label: {
             HStack(spacing: 11) {
-                SettingsIconBadge(icon: icon, tint: tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(isDestructive ? Sandi.danger : Sandi.text)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .minimumScaleFactor(0.85)
+                ZStack {
+                    Circle().fill(tint.opacity(0.16)).frame(width: 36, height: 36)
+                    Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Sandi.text)
                     if let subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(Sandi.faint)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(subtitle).font(.system(size: 11.5, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 6)
-                if showChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(isDestructive ? Sandi.danger.opacity(0.65) : Sandi.faint)
-                        .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                if let badge {
+                    Text(badge).font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Capsule().fill(Sandi.accent))
                 }
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Sandi.faint)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 9)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle(scale: 0.985))
     }
 }
-
-// MARK: - Строка с тумблером
 
 private struct SettingsToggleRow: View {
     let icon: String
@@ -667,416 +387,59 @@ private struct SettingsToggleRow: View {
     var subtitle: String? = nil
     var tint: Color = Sandi.accent3
     @Binding var isOn: Bool
-    var footnote: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                SettingsIconBadge(icon: icon, tint: tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Sandi.text)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .minimumScaleFactor(0.85)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(Sandi.faint)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+        HStack(spacing: 11) {
+            ZStack {
+                Circle().fill(tint.opacity(0.16)).frame(width: 36, height: 36)
+                Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Sandi.text)
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 11.5, weight: .medium, design: .rounded)).foregroundStyle(Sandi.muted).lineLimit(1)
                 }
-                Spacer(minLength: 8)
-                Toggle("", isOn: $isOn)
-                    .labelsHidden()
-                    .tint(tint)
-                    .accessibilityLabel(title)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 11)
-
-            if let footnote {
-                Text(footnote)
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Sandi.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-                    .padding(.leading, 58)
-                    .padding(.trailing, 13)
-                    .padding(.bottom, 12)
-            }
+            Spacer(minLength: 4)
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .tint(Sandi.accent)
         }
+        .padding(.horizontal, 12).padding(.vertical, 9)
     }
 }
-
-// MARK: - Разделитель строк
 
 private struct SettingsRowDivider: View {
     var body: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.07))
-            .frame(height: 0.7)
-            .padding(.leading, 58)
-            .allowsHitTesting(false)
+        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 0.7).padding(.leading, 59)
     }
 }
 
-// MARK: - Строка «параметр — значение» (О приложении)
+// MARK: - Модели
 
-private struct SettingsInfoRow: View {
-    let title: String
-    let value: String
+private enum SettingsSheet: Identifiable {
+    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title)
-                .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                .foregroundStyle(Sandi.muted)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(Sandi.text)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
-                .minimumScaleFactor(0.72)
+    var id: String {
+        switch self {
+        case .contacts: return "contacts"
+        case .newChat: return "newChat"
+        case .createGroup: return "createGroup"
+        case .createChannel: return "createChannel"
+        case .ai: return "ai"
+        case .notifications: return "notifications"
+        case .blocked: return "blocked"
+        case .editProfile: return "editProfile"
         }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Карточка профиля
-
-private struct SettingsProfileCard: View {
-    @EnvironmentObject private var model: AppModel
-    let onOpenProfile: () -> Void
-
-    private var username: String {
-        (model.me?.username ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var displayName: String {
-        username.isEmpty ? "Без имени" : username
-    }
-
-    private var handle: String? {
-        username.isEmpty ? nil : "@" + username
-    }
-
-    private var balanceText: String {
-        model.infinite ? "∞" : Fmt.coins(model.coins)
-    }
-
-    private var balanceIcon: String {
-        model.infinite ? "infinity" : "sparkles"
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            topRow
-                .padding(.horizontal, 13)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
-
-            balanceRow
-                .padding(.horizontal, 13)
-                .padding(.bottom, 12)
-
-            SettingsRowDivider()
-
-            SettingsRow(
-                icon: "person.crop.circle.fill",
-                title: "Открыть профиль",
-                subtitle: "Аватар, витрина подарков и коллекция",
-                tint: Sandi.accent3
-            ) {
-                onOpenProfile()
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .sandiGlassCard(radius: 26)
-    }
-
-    private var topRow: some View {
-        HStack(spacing: 12) {
-            AvatarView(
-                title: displayName,
-                imageId: AppModel.avatarImageId(model.me?.avatar),
-                token: model.token,
-                size: 58,
-                emoji: AppModel.avatarEmoji(model.me?.avatar)
-            )
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-            .shadow(color: Sandi.accent.opacity(0.30), radius: 14, x: 0, y: 6)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(displayName)
-                        .font(.system(size: 19, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Sandi.text)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if model.infinite {
-                        Text("👑")
-                            .font(.system(size: 14))
-                            .accessibilityHidden(true)
-                    }
-                }
-                if let handle {
-                    Text(handle)
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(Sandi.accent3)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                if let email = model.me?.email, !email.isEmpty {
-                    Text(email)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(Sandi.faint)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-            }
-
-            Spacer(minLength: 6)
-        }
-    }
-
-    private var balanceRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: balanceIcon)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(model.infinite ? Sandi.gold : Sandi.accent3)
-                .accessibilityHidden(true)
-            Text("Баланс")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(Sandi.muted)
-            Spacer(minLength: 8)
-            Text(balanceText)
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                .foregroundStyle(model.infinite ? Sandi.gold : Sandi.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .contentTransition(.numericText())
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.09), lineWidth: 0.7))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Промокод (нативно)
-
-/// Нативная активация промокода: `POST /coins/promo` через `AppModel.redeemPromo(_:)`.
-/// Баланс в карточке профиля обновляется сам (`model.coins` — `@Published`).
-private struct SettingsPromoCard: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var code = ""
-    @State private var busy = false
-    @State private var errorText: String?
-    @State private var successText: String?
-    @FocusState private var focused: Bool
-
-    private var trimmed: String {
-        code.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// При вводе нового кода убираем прошлый результат (успех или ошибку).
-    /// Если SwiftUI повторно пришлёт то же значение (например, после очистки поля
-    /// программно), результат не трогаем.
-    private var codeBinding: Binding<String> {
-        Binding(
-            get: { code },
-            set: { newValue in
-                let changed = newValue != code
-                code = newValue
-                guard changed else { return }
-                if errorText != nil { errorText = nil }
-                if successText != nil { successText = nil }
-            }
-        )
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            field
-
-            PrimaryButton(
-                title: "Активировать",
-                systemImage: "ticket.fill",
-                enabled: !trimmed.isEmpty && !busy,
-                loading: busy
-            ) {
-                activate()
-            }
-
-            result
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .sandiGlassCard(radius: 24)
-        .animation(reduceMotion ? nil : Motion.appear, value: errorText)
-        .animation(reduceMotion ? nil : Motion.appear, value: successText)
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
-            SettingsIconBadge(icon: "ticket.fill", tint: Sandi.gold)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Промокод")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundStyle(Sandi.text)
-                Text("Пополните баланс scoins — код активируется нативно, без веб-режима.")
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(Sandi.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var field: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "ticket")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Sandi.gold)
-                .accessibilityHidden(true)
-            TextField("Код промокода", text: codeBinding)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(Sandi.text)
-                .tint(Sandi.accent3)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($focused)
-                .onSubmit { activate() }
-                .accessibilityLabel("Код промокода")
-            if !code.isEmpty {
-                Button {
-                    code = ""
-                    errorText = nil
-                    successText = nil
-                    Haptics.light()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Sandi.faint)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityLabel("Очистить поле промокода")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 48)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.06)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(focused ? Sandi.accent.opacity(0.75) : Color.white.opacity(0.10), lineWidth: focused ? 1.2 : 0.7)
-        )
-        .disabled(busy)
-    }
-
-    @ViewBuilder
-    private var result: some View {
-        if let errorText {
-            ErrorBanner(text: errorText)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-        } else if let successText {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Sandi.success)
-                    .padding(.top, 1)
-                    .accessibilityHidden(true)
-                Text(successText)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Sandi.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Sandi.success.opacity(0.14)))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Sandi.success.opacity(0.35), lineWidth: 0.8))
-            .transition(.opacity.combined(with: .move(edge: .top)))
-        }
-    }
-
-    private func activate() {
-        guard !busy else { return }
-        let value = trimmed
-        guard !value.isEmpty else {
-            successText = nil
-            errorText = "Введите код промокода"
-            Haptics.error()
-            return
-        }
-        focused = false
-        busy = true
-        errorText = nil
-        successText = nil
-        Task { @MainActor in
-            let (ok, message) = await model.redeemPromo(value)
-            busy = false
-            if ok {
-                code = ""
-                successText = message
-                Haptics.success()
-                model.showToast(message, icon: "ticket.fill", color: Sandi.success)
-            } else {
-                errorText = message
-                Haptics.error()
-            }
-        }
-    }
-}
-
-// MARK: - Элемент списка «старых функций»
-
-/// Описание строки, открывающей веб-функцию: иконка, заголовок, пояснение, цвет
-/// и JS-команда, которая выполнится в `WebScreen` после загрузки веб-приложения.
-private struct SettingsWebItem: Identifiable {
-    let id: String
-    let icon: String
-    let title: String
-    let subtitle: String
-    let js: String
-    var tint: Color = Sandi.accent3
-    var isDestructive: Bool = false
-}
-
-// MARK: - Появление секций (стаггер, с учётом Reduce Motion)
-
-private struct SettingsReveal: ViewModifier {
-    let appeared: Bool
-    let index: Int
-    let reduceMotion: Bool
-
-    func body(content: Content) -> some View {
-        let anim: Animation? = reduceMotion ? nil : Motion.appear.delay(Double(index) * 0.045)
-        return content
-            .opacity(appeared ? 1 : 0)
-            .offset(y: (appeared || reduceMotion) ? 0 : 16)
-            .animation(anim, value: appeared)
     }
 }
 
 private extension View {
+    @ViewBuilder
     func settingsReveal(_ appeared: Bool, index: Int, reduceMotion: Bool) -> some View {
-        modifier(SettingsReveal(appeared: appeared, index: index, reduceMotion: reduceMotion))
+        self
+            .opacity(appeared ? 1 : 0)
+            .offset(y: appeared || reduceMotion ? 0 : 14)
+            .animation(reduceMotion ? nil : Motion.appear.delay(Double(index) * 0.04), value: appeared)
     }
 }

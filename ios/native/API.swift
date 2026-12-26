@@ -384,6 +384,14 @@ enum Route: Hashable {
     case web(WebTarget)
 }
 
+struct InAppNotice: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let text: String
+    let date: Date
+    let target: ChatTarget?
+}
+
 struct WebTarget: Hashable {
     let url: String
     let title: String

@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 
 struct ChatScreenView: View {
     let target: ChatTarget
@@ -12,6 +14,10 @@ struct ChatScreenView: View {
     @State private var error: String?
     @State private var atBottom = true
     @State private var activeSheet: ChatSheet?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var showFileImporter = false
+    @State private var mediaBusy = false
     @FocusState private var composerFocused: Bool
 
     private let bottomAnchor = "chat-bottom-anchor"
@@ -55,14 +61,51 @@ struct ChatScreenView: View {
                 PeerProfileView(target: peer).environmentObject(model)
             case .settings:
                 SettingsView().environmentObject(model)
+            case .contacts:
+                ContactsView().environmentObject(model)
+            case .ai:
+                AIAssistantView().environmentObject(model)
+            case .notifications:
+                NotificationsView().environmentObject(model)
+            case .editProfile:
+                EditProfileView().environmentObject(model)
             case .attach:
                 ChatAttachSheet(isBot: target.subtitle == "бот", isChannel: isChannel) { kind in
                     activeSheet = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        attachAction(kind)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        switch kind {
+                        case "photo": showPhotoPicker = true
+                        case "file": showFileImporter = true
+                        case "voice": activeSheet = .voice
+                        case "sticker": activeSheet = .stickers
+                        default: attachAction(kind)
+                        }
                     }
                 }
                 .environmentObject(model)
+            case .voice:
+                VoiceRecorderSheet { url, secs in
+                    activeSheet = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sendVoiceFile(url, secs) }
+                }
+            case .stickers:
+                StickerPickerSheet { emoji in
+                    activeSheet = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { sendSticker(emoji) }
+                }
+            }
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            handlePhotoItem(item)
+        }
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first { handleFileURL(url) }
+            case .failure:
+                model.showToast("Не удалось выбрать файл", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
             }
         }
     }
@@ -118,6 +161,7 @@ struct ChatScreenView: View {
                             target: target,
                             isChannel: isChannel,
                             myName: myName,
+                            token: model.token,
                             reduceMotion: reduceMotion,
                             onOpenGift: { giftId in
                                 if !giftId.isEmpty { model.push(.gift(giftId)) }
@@ -213,9 +257,11 @@ struct ChatScreenView: View {
                 Button { Task { await poll() } } label: { Label("Обновить", systemImage: "arrow.clockwise") }
                 Button { openWebInChat("") } label: { Label("Открыть чат в веб-режиме", systemImage: "safari") }
                 Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
-                Button { model.openWebFeature("Контакты (кто онлайн)", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
-                Button { model.openWebFeature("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()") } label: { Label("Истории", systemImage: "play.circle.fill") }
-                Button { model.openWebFeature("ИИ-помощник", js: "document.querySelector('#aiBtn')?.click()") } label: { Label("ИИ-помощник", systemImage: "sparkles") }
+                Button { activeSheet = .contacts } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
+                Button { activeSheet = .ai } label: { Label("ИИ-помощник", systemImage: "sparkles") }
+                Button { activeSheet = .notifications } label: { Label("Уведомления", systemImage: "bell.fill") }
+                Button { activeSheet = .editProfile } label: { Label("Редактировать профиль", systemImage: "person.crop.circle") }
+                Button { model.openWebFeature("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()") } label: { Label("Истории (веб)", systemImage: "play.circle.fill") }
                 Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (как раньше)", systemImage: "rectangle.stack.fill") }
                 if isChannel {
                     Button { openWebInChat("") } label: { Label("Публикация и комментарии", systemImage: "square.and.pencil") }
@@ -269,8 +315,16 @@ struct ChatScreenView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            GlassIconButton(systemName: "plus", size: 40) {
-                activeSheet = .attach
+            if mediaBusy {
+                ProgressView()
+                    .tint(Sandi.text)
+                    .scaleEffect(0.85)
+                    .frame(width: 40, height: 40)
+                    .sandiGlass(Circle())
+            } else {
+                GlassIconButton(systemName: "plus", size: 40) {
+                    activeSheet = .attach
+                }
             }
             HStack(alignment: .bottom, spacing: 6) {
                 TextField("Сообщение", text: $text, axis: .vertical)
@@ -498,6 +552,112 @@ struct ChatScreenView: View {
         model.openWeb(video ? "Видеозвонок" : "Звонок", js: js)
     }
 
+    // MARK: - Нативные вложения (фото, файл, голосовое, стикер)
+
+    private func handlePhotoItem(_ item: PhotosPickerItem) {
+        Task { @MainActor in
+            photoItem = nil
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let img = UIImage(data: data),
+                  let jpg = img.jpegData(compressionQuality: 0.86) else {
+                model.showToast("Не удалось прочитать фото", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                return
+            }
+            sendPhoto(jpg, name: "photo.jpg", mime: "image/jpeg")
+        }
+    }
+
+    private func handleFileURL(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent.isEmpty ? "file" : url.lastPathComponent
+        do {
+            let data = try Data(contentsOf: url)
+            if data.count > 100 * 1024 * 1024 {
+                model.showToast("Файл больше 100 МБ", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                return
+            }
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            sendFile(data, name: name, mime: mime)
+        } catch {
+            model.showToast("Не удалось прочитать файл", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+        }
+    }
+
+    private func sendPhoto(_ data: Data, name: String, mime: String) {
+        guard !mediaBusy else { return }
+        mediaBusy = true
+        Haptics.medium()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendNativePhoto(data: data, filename: name, mime: mime, to: target)
+                mediaBusy = false
+                appendSent(m)
+            } catch {
+                mediaBusy = false
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить фото", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+        }
+    }
+
+    private func sendFile(_ data: Data, name: String, mime: String) {
+        guard !mediaBusy else { return }
+        mediaBusy = true
+        Haptics.medium()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendNativeFile(data: data, filename: name, mime: mime, to: target)
+                mediaBusy = false
+                appendSent(m)
+            } catch {
+                mediaBusy = false
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить файл", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+        }
+    }
+
+    private func sendVoiceFile(_ url: URL, _ seconds: Int) {
+        guard !mediaBusy else { return }
+        mediaBusy = true
+        Haptics.medium()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendNativeVoice(fileURL: url, seconds: max(1, seconds), to: target)
+                mediaBusy = false
+                appendSent(m)
+            } catch {
+                mediaBusy = false
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить голосовое", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func sendSticker(_ emoji: String) {
+        Haptics.light()
+        Task { @MainActor in
+            do {
+                let m = try await model.sendNativeSticker(emoji, to: target)
+                appendSent(m)
+            } catch {
+                model.showToast((error as? APIError)?.message ?? "Не удалось отправить стикер", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
+                Haptics.error()
+            }
+        }
+    }
+
+    private func appendSent(_ m: ChatMessage) {
+        if reduceMotion {
+            messages.append(m)
+        } else {
+            withAnimation(Motion.send) { messages.append(m) }
+        }
+        atBottom = true
+    }
+
     private func sendText() {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return }
@@ -545,6 +705,7 @@ struct MessageRow: View {
     let target: ChatTarget
     let isChannel: Bool
     let myName: String
+    let token: String?
     let reduceMotion: Bool
     let onOpenGift: (String) -> Void
     let onOpenWeb: () -> Void
@@ -613,6 +774,8 @@ struct MessageRow: View {
     private var bubbleContent: some View {
         if let g = parsedGift {
             GiftBubble(gift: g, mine: mine, onOpen: { onOpenGift(g.giftId) })
+        } else if ["photo", "file", "voice", "sticker", "video", "circle"].contains(message.kind) {
+            NativeMediaContent(kind: message.kind, text: message.text, mine: mine, token: token, onOpenWeb: onOpenWeb)
         } else if isText {
             Text(message.text)
                 .font(.system(size: 16, weight: .regular, design: .rounded))
@@ -809,12 +972,24 @@ private enum ChatSheet: Identifiable {
     case profile(PeerTarget)
     case settings
     case attach
+    case voice
+    case stickers
+    case contacts
+    case ai
+    case notifications
+    case editProfile
 
     var id: String {
         switch self {
         case .profile(let p): return "p:" + p.id
         case .settings: return "settings"
         case .attach: return "attach"
+        case .voice: return "voice"
+        case .stickers: return "stickers"
+        case .contacts: return "contacts"
+        case .ai: return "ai"
+        case .notifications: return "notifications"
+        case .editProfile: return "editProfile"
         }
     }
 }
@@ -838,20 +1013,20 @@ private struct ChatAttachSheet: View {
             .padding(.top, 8)
 
             VStack(spacing: 8) {
-                row("photo.on.rectangle.angled", "Фото, видео или файл", "Открыть выбор файла", Sandi.accent3, "file")
-                row("waveform", "Голосовое сообщение", "Записать и отправить", Sandi.accent, "voice")
+                row("photo.on.rectangle.angled", "Фото", "Выбрать из галереи — нативно", Sandi.accent3, "photo")
+                row("doc.fill", "Файл", "Документ до 100 МБ — нативно", Sandi.accent, "file")
+                row("waveform", "Голосовое сообщение", "Записать и отправить — нативно", Sandi.accent2, "voice")
+                row("face.smiling.fill", "Стикеры", "Отправить эмодзи — нативно", Sandi.gold, "sticker")
                 if !isBot {
-                    row("video.circle.fill", "Кружок", "Короткое видео с камеры", Sandi.accent2, "circle")
-                    row("mic.badge.plus", "Набор голосом", "Сказать — Sandi напишет", Sandi.success, "dictate")
+                    row("video.circle.fill", "Кружок", "Короткое видео с камеры — веб-режим", Sandi.muted, "circle")
                 }
-                row("face.smiling.fill", "Стикеры", "Открыть набор стикеров", Sandi.gold, "sticker")
                 if isBot {
-                    row("terminal.fill", "Команды бота", "Список команд этого бота", Sandi.accent3, "cmd")
+                    row("terminal.fill", "Команды бота", "Список команд — веб-режим", Sandi.muted, "cmd")
                 }
                 row("safari.fill", "Открыть чат в веб-режиме", "Все функции как раньше", Sandi.muted, "web")
             }
 
-            Text("Медиа, голосовые, кружки и стикеры работают в веб-режиме — это те же функции, что были в старой версии. Чат откроется сразу на нужном действии; текст и подарки остаются нативными.")
+            Text("Фото, файлы, голосовые и стикеры отправляются нативно. Кружок и команды бота — в веб-режиме, как в старой версии. Чат откроется сразу на нужном действии.")
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                 .foregroundStyle(Sandi.faint)
                 .fixedSize(horizontal: false, vertical: true)
@@ -863,7 +1038,7 @@ private struct ChatAttachSheet: View {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Sandi.bg)
-        .presentationDetents([.height(500), .large])
+        .presentationDetents([.height(540), .large])
         .presentationDragIndicator(.visible)
     }
 

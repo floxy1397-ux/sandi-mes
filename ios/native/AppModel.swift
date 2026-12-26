@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AudioToolbox
 
 enum AppTab: Hashable {
     case chats, gifts, bots, profile
@@ -36,6 +37,7 @@ final class AppModel: ObservableObject {
     @Published var giftsError: String?
     @Published var bots: [BotFull] = []
     @Published var botsLoading = false
+    @Published var notices: [InAppNotice] = []
 
     @Published var toast: ToastMessage?
     @Published var offlineError: String?
@@ -434,6 +436,28 @@ final class AppModel: ObservableObject {
             let selfEntry = sorted.remove(at: i)
             sorted.insert(selfEntry, at: 0)
         }
+        // Новые непрочитанные в закрытых чатах → уведомление в приложении (+ звук/вибрация по настройкам).
+        if !old.isEmpty {
+            let oldUnread = Dictionary(uniqueKeysWithValues: old.map { ($0.id, $0.unread) })
+            let openKey: String? = {
+                if let last = path.last, case .chat(let t, _) = last { return t.key }
+                return nil
+            }()
+            var fresh = false
+            for e in sorted {
+                let prev = oldUnread[e.id] ?? 0
+                if e.unread > prev && e.id != openKey {
+                    addNotice(e.title, e.preview, target: e.target, date: Fmt.date(e.time) ?? Date())
+                    fresh = true
+                }
+            }
+            if fresh {
+                let snd = (UserDefaults.standard.object(forKey: "sandi.notifySound") as? Bool) ?? true
+                let vib = (UserDefaults.standard.object(forKey: "sandi.notifyHaptics") as? Bool) ?? true
+                if snd { AudioServicesPlaySystemSound(1007) }
+                if vib { Haptics.light() }
+            }
+        }
         if chats != sorted { chats = sorted }
     }
 
@@ -617,6 +641,20 @@ final class AppModel: ObservableObject {
     func stopChatPolling() {
         chatPollTask?.cancel()
         chatPollTask = nil
+    }
+
+    // MARK: - Уведомления в приложении
+
+    func addNotice(_ title: String, _ text: String, target: ChatTarget?, date: Date = Date()) {
+        let preview = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !preview.isEmpty else { return }
+        if notices.contains(where: { $0.title == title && $0.text == preview && abs($0.date.timeIntervalSince(date)) < 8 }) { return }
+        notices.insert(InAppNotice(title: title, text: preview, date: date, target: target), at: 0)
+        if notices.count > 120 { notices.removeLast(notices.count - 120) }
+    }
+
+    func clearNotices() {
+        notices.removeAll()
     }
 
     // MARK: - Хелперы подарков

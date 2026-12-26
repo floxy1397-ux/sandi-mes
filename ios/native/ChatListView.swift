@@ -92,6 +92,22 @@ struct ChatListView: View {
                 SettingsView().environmentObject(model)
             case .profile(let peer):
                 PeerProfileView(target: peer).environmentObject(model)
+            case .contacts:
+                ContactsView().environmentObject(model)
+            case .newChat:
+                NewChatView().environmentObject(model)
+            case .createGroup:
+                CreateGroupView().environmentObject(model)
+            case .createChannel:
+                CreateChannelView().environmentObject(model)
+            case .ai:
+                AIAssistantView().environmentObject(model)
+            case .notifications:
+                NotificationsView().environmentObject(model)
+            case .blocked:
+                BlockedView().environmentObject(model)
+            case .editProfile:
+                EditProfileView().environmentObject(model)
             }
         }
         .task {
@@ -113,20 +129,20 @@ struct ChatListView: View {
 
     private var plusMenu: some View {
         Menu {
-            Button { model.openWebFeature("Новый чат", js: "document.querySelector('#search')?.focus()") } label: { Label("Новый чат (поиск людей)", systemImage: "person.badge.plus") }
-            Button { model.openWebFeature("Новая группа", js: "newGroup()") } label: { Label("Новая группа", systemImage: "person.3.fill") }
-            Button { model.openWebFeature("Новый канал", js: "newChannel()") } label: { Label("Новый канал", systemImage: "megaphone.fill") }
-            Button { model.openWebFeature("Боты", js: "openBots()") } label: { Label("Боты и создание", systemImage: "cpu") }
-            Divider()
-            Button { model.openWebFeature("Контакты (кто онлайн)", js: "document.querySelector('#storiesBtn')?.click()") } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
-            Button { model.openWebFeature("Истории", js: "(async function(){ try { if (typeof loadStories === 'function') await loadStories(); await new Promise(function(r){ setTimeout(r, 400); }); if (Array.isArray(storyFeed) && storyFeed.length && typeof openStory === 'function') openStory(storyFeed, 0); else if (typeof addStory === 'function') addStory(); } catch(e) {} })()") } label: { Label("Истории", systemImage: "play.circle.fill") }
-            Button { model.openWebFeature("Добавить историю", js: "addStory()") } label: { Label("Добавить историю", systemImage: "plus.circle.fill") }
-            Button { model.openWebFeature("ИИ-помощник", js: "document.querySelector('#aiBtn')?.click()") } label: { Label("ИИ-помощник", systemImage: "sparkles") }
-            Button { model.openWebFeature("Уведомления", js: "document.querySelector('#notifBtn')?.click()") } label: { Label("Уведомления", systemImage: "bell.fill") }
-            Button { model.openWebFeature("Звонки", js: "document.querySelector('[data-tab=\"calls\"]')?.click()") } label: { Label("Звонки", systemImage: "phone.fill") }
+            Button { activeSheet = .newChat } label: { Label("Новый чат", systemImage: "person.badge.plus") }
+            Button { activeSheet = .createGroup } label: { Label("Новая группа", systemImage: "person.3.fill") }
+            Button { activeSheet = .createChannel } label: { Label("Новый канал", systemImage: "megaphone.fill") }
+            Button { activeSheet = .contacts } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
+            Button { activeSheet = .ai } label: { Label("ИИ-помощник", systemImage: "sparkles") }
+            Button { activeSheet = .notifications } label: { Label("Уведомления", systemImage: "bell.fill") }
+            Button { activeSheet = .blocked } label: { Label("Заблокированные", systemImage: "hand.raised.fill") }
+            Button {
+                Haptics.selection()
+                withAnimation(Motion.tab) { model.tab = .bots }
+            } label: { Label("Боты", systemImage: "cpu") }
             Divider()
             Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
-            Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (как раньше)", systemImage: "rectangle.stack.fill") }
+            Button { model.openWeb("Sandi · полная версия") } label: { Label("Полная версия (веб)", systemImage: "rectangle.stack.fill") }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .bold))
@@ -293,11 +309,20 @@ struct ChatRow: View {
 private enum ListSheet: Identifiable {
     case settings
     case profile(PeerTarget)
+    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile
 
     var id: String {
         switch self {
         case .settings: return "settings"
         case .profile(let p): return "p:" + p.id
+        case .contacts: return "contacts"
+        case .newChat: return "newChat"
+        case .createGroup: return "createGroup"
+        case .createChannel: return "createChannel"
+        case .ai: return "ai"
+        case .notifications: return "notifications"
+        case .blocked: return "blocked"
+        case .editProfile: return "editProfile"
         }
     }
 }

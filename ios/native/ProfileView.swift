@@ -13,6 +13,7 @@ struct ProfileView: View {
     @State private var glow = false
     @State private var showLogoutConfirm = false
     @State private var showSettings = false
+    @State private var showEditProfile = false
 
     // MARK: - Производные значения
 
@@ -112,6 +113,9 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(model)
+        }
+        .sheet(isPresented: $showEditProfile) {
+            EditProfileView().environmentObject(model)
         }
         .onAppear {
             if !appeared { appeared = true }
@@ -406,6 +410,15 @@ struct ProfileView: View {
 
     private var quickLinks: some View {
         VStack(spacing: 0) {
+            ProfileActionRow(
+                icon: "person.crop.circle",
+                title: "Редактировать профиль",
+                subtitle: "Аватар, @username, пароль, витрина",
+                tint: Sandi.accent3
+            ) {
+                showEditProfile = true
+            }
+            ProfileRowDivider()
             ProfileActionRow(
                 icon: "gearshape.fill",
                 title: "Настройки и все функции",

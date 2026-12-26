@@ -61,7 +61,7 @@ import Foundation
 //     iOS звук видео может быть выключен системой.
 //   • Reduce Motion: смена историй без анимации, прогресс обновляется крупным шагом (0.2 с),
 //     автопереход сохраняется. В листах анимации появления отключаются.
-//   • Никаких NavigationStack/Form/List, прямых glass-эффектов, Observation и preview-макросов; только iOS 18+.
+//   • Никаких навигационных стеков, форм, списков, прямых glass-эффектов, Observation и preview-макросов; только iOS 18+.
 
 // MARK: - Правила и лимиты (зеркало проверок сервера)
 
@@ -1558,7 +1558,7 @@ struct StoriesView: View {
             // ZStack — область контента под шапкой, так что тост появляется сразу под заголовком.
             ToastOverlay(toast: localToast)
                 .padding(.top, 6)
-                .animation(Motion.appear, value: localToast)
+                .animation(reduceMotion ? nil : Motion.appear, value: localToast)
                 .allowsHitTesting(false)
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
@@ -1892,6 +1892,12 @@ struct AddStoryView: View {
 
     /// Вызывается после успешной публикации (до dismiss): StoriesView по нему перезагружает ленту.
     var onPublished: (() -> Void)? = nil
+
+    /// Явный init: гарантирует внутренний доступ `AddStoryView()` / `AddStoryView(onPublished:)`
+    /// независимо от правил синтеза memberwise-инициализатора (все @State/@Environment — с дефолтами).
+    init(onPublished: (() -> Void)? = nil) {
+        self.onPublished = onPublished
+    }
 
     @State private var kind: StoryAddKind = .text
     @State private var text = ""

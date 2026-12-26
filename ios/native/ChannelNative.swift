@@ -1641,7 +1641,7 @@ struct ChannelPostDetailView: View {
     }
 
     private func toggleReaction(_ emoji: String) {
-        guard !reacting, let token = currentToken, post != nil else { return }
+        guard !reacting, let token = currentToken, let current = post else { return }
         guard channelReactionEmojis.contains(emoji) else { return }
         if let info, info.role == nil {
             reactionError = "Подпишитесь на канал, чтобы ставить реакции"
@@ -1651,15 +1651,15 @@ struct ChannelPostDetailView: View {
         reacting = true
         reactionError = nil
         Haptics.light()
-        // Сервер сам снимает реакцию при повторном тапе тем же эмодзи и принимает
-        // пустую строку для снятия. Отправляем выбранный эмодзи — это устойчиво
-        // к устаревшему локальному `myReaction`: сервер заменит старую реакцию.
+        // Сервер: одна реакция на человека; повторная та же или пустая строка — снять.
+        // Уже выбранный эмодзи отправляем как пустую строку (снятие), новый — как есть.
+        let targetEmoji = current.myReaction == emoji ? "" : emoji
         Task { @MainActor in
             do {
                 let updated = try await ChannelNativeAPI.react(
                     channelId: channelId,
                     postId: postId,
-                    emoji: emoji,
+                    emoji: targetEmoji,
                     token: token
                 )
                 reacting = false
@@ -1790,6 +1790,7 @@ struct ChannelPostDetailView: View {
                 withAnimation(reduceMotion ? nil : Motion.appear) { editing = false }
                 model.showToast("Пост изменён")
                 await loadPost(initial: false)
+                await model.refreshChats()
             } catch {
                 savingEdit = false
                 editError = channelErrorMessage(error, fallback: "Не удалось сохранить изменения")
@@ -1823,6 +1824,12 @@ struct ChannelPostDetailView: View {
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             commentsHeader
+
+            // Ошибка подписки/отправки, когда поле ввода скрыто (нет подписки).
+            if let commentError, !commentError.isEmpty, !canComment {
+                ErrorBanner(text: commentError)
+                    .transition(.opacity)
+            }
 
             if commentsDisabled {
                 commentNotice(
@@ -2038,11 +2045,11 @@ struct ChannelPostDetailView: View {
         Task { @MainActor in
             do {
                 try await ChannelNativeAPI.join(channelId: channelId, token: token)
-                joining = false
                 Haptics.success()
                 model.showToast("Вы подписались на канал")
                 await model.refreshChats()
                 await loadPost(initial: false)
+                joining = false
             } catch {
                 joining = false
                 commentError = channelErrorMessage(error, fallback: "Не удалось подписаться на канал")
@@ -2139,12 +2146,12 @@ struct ChannelPostDetailView: View {
 
         // Информация о канале (роль, comments) идёт параллельно; её сбой не должен
         // ломать показ поста — просто не будет админ-кнопок и подсказок.
-        async let infoResult = ChannelNativeAPI.info(channelId: channelId, token: token)
+        let infoTask = Task { try? await ChannelNativeAPI.info(channelId: channelId, token: token) }
         await ChannelNativeAPI.markViewed(channelId: channelId, postIds: [postId], token: token)
 
         do {
             let found = try await ChannelNativeAPI.findPost(channelId: channelId, postId: postId, token: token)
-            let loadedInfo = try? await infoResult
+            let loadedInfo = await infoTask.value
             if let loadedInfo { info = loadedInfo }
             if let found {
                 if reduceMotion || post == nil {
@@ -2166,7 +2173,7 @@ struct ChannelPostDetailView: View {
                 loading = false
             }
         } catch {
-            _ = try? await infoResult
+            _ = await infoTask.value
             loading = false
             commentsLoading = false
             if post == nil {
@@ -2595,10 +2602,10 @@ struct ChannelSearchView: View {
                 } else {
                     try await ChannelNativeAPI.join(channelId: channel.id, token: token)
                 }
-                joiningId = nil
                 Haptics.success()
                 model.showToast("Вы подписались на канал «\(channel.title)»")
                 await model.refreshChats()
+                joiningId = nil
                 openChannel(channel)
             } catch {
                 joiningId = nil

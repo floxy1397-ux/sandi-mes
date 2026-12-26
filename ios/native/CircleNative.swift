@@ -354,7 +354,7 @@ extension AppModel {
     @MainActor
     private func circleEnsureWritable(_ target: ChatTarget) throws {
         if case .channel = target.kind {
-            throw APIError(message: "Публикация в канале — в веб-версии", status: nil)
+            throw APIError(message: "Публикация в канале — через «Написать пост»", status: nil)
         }
     }
 
@@ -393,7 +393,7 @@ extension AppModel {
             touchChat(target, text: text, kind: kind, time: item.sentAt, fromMe: true)
             return message
         case .channel:
-            throw APIError(message: "Публикация в канале — в веб-версии", status: nil)
+            throw APIError(message: "Публикация в канале — через «Написать пост»", status: nil)
         }
     }
 }
@@ -1806,6 +1806,9 @@ private final class CirclePreviewLayerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Круглая маска прямо на preview-слое (не полагаемся только на SwiftUI `.clipShape`).
+        previewLayer.cornerRadius = min(bounds.width, bounds.height) / 2
+        previewLayer.masksToBounds = true
         applyConnection()
     }
 }

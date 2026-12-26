@@ -100,7 +100,6 @@ final class SignalRClient {
     /// Максимум кадров в очереди отправки: при заторе сети старые аудио/видео-кадры отбрасываются,
     /// чтобы не копить задержку (вызовы хаба при этом почти всегда уходят первыми).
     private let outboundLimit = 160
-    private let pingIntervalNanos: UInt64 = 15_000_000_000
     private let stableConnectionSeconds: TimeInterval = 12
 
     // MARK: Управление соединением
@@ -415,9 +414,10 @@ private final class CallAudioEngine {
     private var captureEnabled = false
     private var sessionActive = false
 
-    // Оценка отставания очереди воспроизведения (только главный поток, внутри play).
-    private var queuedFrames = 0
-    private var queueStartedAt: TimeInterval?
+    // Глубина очереди воспроизведения (только главный поток): сколько 40-мс буферов
+    // поставлено в плеер и ещё не проиграно. Позволяет не копить задержку при пачках из сети.
+    private var pendingPlaybackBuffers = 0
+    private var playbackGeneration = 0
 
     /// Готовый кадр: 640 сэмплов Int16 little-endian, 16 кГц моно (1280 байт).
     var onPCM: ((Data) -> Void)?
@@ -464,8 +464,6 @@ private final class CallAudioEngine {
         running = false
         teardownGraph()
         pendingSamples.removeAll(keepingCapacity: false)
-        queuedFrames = 0
-        queueStartedAt = nil
         captureEnabled = false
         if sessionActive {
             sessionActive = false
@@ -479,14 +477,26 @@ private final class CallAudioEngine {
         }
         let hardwareOutput = engine.outputNode.outputFormat(forBus: 0)
         let outputRate = hardwareOutput.sampleRate > 0 ? hardwareOutput.sampleRate : 48000
-        guard let playFmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: outputRate, channels: 2, interleaved: false),
-              let playConverter = AVAudioConverter(from: captureFmt, to: playFmt) else {
+        guard let connectionFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: outputRate, channels: 2, interleaved: false) else {
             throw CallMediaError.audioUnavailable
         }
 
         engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playFmt)
+        engine.connect(player, to: engine.mainMixerNode, format: connectionFormat)
         graphBuilt = true
+
+        // Буферы, которые мы ставим в плеер, обязаны совпадать с его фактическим выходным форматом.
+        // Обычно это connectionFormat; если движок выбрал другой — берём его.
+        let playerFormat = player.outputFormat(forBus: 0)
+        let playFmt: AVAudioFormat
+        if playerFormat.sampleRate > 0, playerFormat.channelCount > 0 {
+            playFmt = playerFormat
+        } else {
+            playFmt = connectionFormat
+        }
+        guard let playConverter = AVAudioConverter(from: captureFmt, to: playFmt) else {
+            throw CallMediaError.audioUnavailable
+        }
         captureFormat = captureFmt
         playbackFormat = playFmt
         playbackConverter = playConverter
@@ -525,6 +535,8 @@ private final class CallAudioEngine {
         playbackConverter = nil
         playbackFormat = nil
         captureFormat = nil
+        playbackGeneration += 1
+        pendingPlaybackBuffers = 0
     }
 
     /// Переключение «громкая связь ↔ разговорный динамик» на лету.
@@ -548,8 +560,8 @@ private final class CallAudioEngine {
             try? engine.start()
             if !player.isPlaying { player.play() }
         }
-        queuedFrames = 0
-        queueStartedAt = nil
+        playbackGeneration += 1
+        pendingPlaybackBuffers = 0
     }
 
     // MARK: Захват (аудиопоток)
@@ -614,21 +626,23 @@ private final class CallAudioEngine {
         }
         guard status != .error, output.frameLength > 0 else { return }
 
-        // Если сеть «догнала» пачкой и очередь опережает реальное время больше чем на ~0.65 с,
-        // сбрасываем её: иначе задержка звука будет только расти.
-        let now = ProcessInfo.processInfo.systemUptime
-        if queueStartedAt == nil { queueStartedAt = now }
-        queuedFrames += Int(output.frameLength)
-        let queuedSeconds = Double(queuedFrames) / playFmt.sampleRate
-        let elapsed = now - (queueStartedAt ?? now)
-        if queuedSeconds - elapsed > 0.65 {
+        // Если сеть «догнала» пачкой и в очереди уже больше ~0.6 с звука (15 буферов по 40 мс),
+        // сбрасываем очередь: иначе задержка будет только расти. Счётчик уменьшается по completion
+        // каждого реально проигранного буфера; generation отсекает «хвосты» от сброшенных буферов.
+        if pendingPlaybackBuffers >= 15 {
+            playbackGeneration += 1
+            pendingPlaybackBuffers = 0
             player.stop()
             player.play()
-            queuedFrames = 0
-            queueStartedAt = now
         }
-
-        player.scheduleBuffer(output, at: nil, options: [], completionHandler: nil)
+        let gen = playbackGeneration
+        pendingPlaybackBuffers += 1
+        player.scheduleBuffer(output, at: nil, options: []) { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.playbackGeneration == gen else { return }
+                self.pendingPlaybackBuffers = max(0, self.pendingPlaybackBuffers - 1)
+            }
+        }
         if !player.isPlaying { player.play() }
     }
 }
@@ -727,6 +741,7 @@ private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBuf
                 if self.session.canAddInput(newInput) {
                     self.session.addInput(newInput)
                     self.session.commitConfiguration()
+                    self.configureOutputConnection()
                     self.position = next
                     continuation.resume(returning: next == .front)
                 } else {
@@ -734,6 +749,7 @@ private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBuf
                         self.session.addInput(old)
                     }
                     self.session.commitConfiguration()
+                    self.configureOutputConnection()
                     continuation.resume(returning: nil)
                 }
             }
@@ -762,13 +778,31 @@ private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBuf
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: frameQueue)
         session.addOutput(output)
-        if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(rotationAngle) {
-            connection.videoRotationAngle = rotationAngle
-        }
         session.commitConfiguration()
+        // Угол и зеркалирование задаём после commitConfiguration и до startRunning:
+        // так соединение выхода уже существует, а пайплайн ещё не запущен.
+        configureOutputConnection()
         position = .front
         running = true
         session.startRunning()
+        guard session.isRunning else {
+            // Камера не запустилась (занята другим приложением и т.п.) — сообщаем наверх.
+            removeEverythingLocked()
+            throw CallMediaError.cameraUnavailable
+        }
+    }
+
+    /// Портретный угол (или угол под ориентацию окна) и отключённое зеркалирование:
+    /// удалённая сторона видит «как есть», локальное превью зеркалится в UI.
+    private func configureOutputConnection() {
+        guard let connection = output.connection(with: .video) else { return }
+        if connection.isVideoRotationAngleSupported(rotationAngle) {
+            connection.videoRotationAngle = rotationAngle
+        }
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
     }
 
     /// Вызывается только на `sessionQueue`.
@@ -815,9 +849,11 @@ private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBuf
         let targetHeight = max(1, Int((CGFloat(sourceHeight) * scale).rounded()))
 
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-
         // 32BGRA: noneSkipFirst + byteOrder32Little — стандартное представление для kCVPixelFormatType_32BGRA.
+        let sourceBitmapInfo = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        // Для контекста отрисовки — самый совместимый 32-битный BGRA-формат.
+        let contextBitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+
         let sourceData = Data(bytesNoCopy: baseAddress, count: bytesPerRow * sourceHeight, deallocator: .none)
         guard let provider = CGDataProvider(data: sourceData as CFData),
               let sourceImage = CGImage(
@@ -827,7 +863,7 @@ private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBuf
                   bitsPerPixel: 32,
                   bytesPerRow: bytesPerRow,
                   space: colorSpace,
-                  bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                  bitmapInfo: CGBitmapInfo(rawValue: sourceBitmapInfo),
                   provider: provider,
                   decode: nil,
                   shouldInterpolate: true,
@@ -840,7 +876,7 @@ private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBuf
                   bitsPerComponent: 8,
                   bytesPerRow: 0,
                   space: colorSpace,
-                  bitmapInfo: bitmapInfo
+                  bitmapInfo: contextBitmapInfo
               ) else { return nil }
 
         context.interpolationQuality = .medium
@@ -895,6 +931,14 @@ final class CallCenter: ObservableObject {
     private var callTimeoutTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     private var avatarTask: Task<Void, Never>?
+    /// Номер попытки звонка: защищает от гонки, если пользователь завершил и мгновенно перезвонил,
+    /// пока предыдущий `CallStart` ещё не вернул результат.
+    private var callAttempt = 0
+    /// События `callAccepted` / `callEnded`, пришедшие раньше completion `CallStart` (когда id звонка
+    /// ещё не известен): придерживаем их и применяем сразу после получения id.
+    private var earlyAcceptedId: String?
+    private var earlyEndedId: String?
+    private var earlyEndedReason = "ended"
 
     static let ringTimeout: TimeInterval = 45
     static let noticeDurationNanos: UInt64 = 2_400_000_000
@@ -992,6 +1036,7 @@ final class CallCenter: ObservableObject {
 
         Haptics.light()
         prepareCall(peer: target, video: video, incomingVideo: video, newPhase: .outgoing)
+        let attempt = callAttempt
         guard connected, signal.isConnected else {
             failBeforeStart("Нет связи с сервером Sandi. Попробуйте ещё раз.")
             return
@@ -1011,8 +1056,9 @@ final class CallCenter: ObservableObject {
                 let result = try await self.signal.invoke(target: "CallStart", arguments: [target, video])
                 let raw = (result as? String) ?? ""
 
-                // Пока ждали ответ, пользователь мог нажать «Завершить» — тогда гасим звонок на сервере.
-                guard self.phase == .outgoing, self.peer == target, self.callId == nil else {
+                // Пока ждали ответ, пользователь мог нажать «Завершить» (или перезвонить) —
+                // тогда гасим этот звонок на сервере, а результат не применяем к новому состоянию.
+                guard self.callAttempt == attempt, self.phase == .outgoing, self.peer == target, self.callId == nil else {
                     if !raw.isEmpty, !raw.hasPrefix("error:") {
                         self.signal.send(target: "CallEnd", arguments: [raw, "ended"])
                     }
@@ -1028,6 +1074,15 @@ final class CallCenter: ObservableObject {
                     return
                 }
                 self.callId = raw
+                // События, пришедшие раньше completion CallStart, применяем сейчас.
+                if self.earlyEndedId == raw {
+                    self.finishWithNotice(self.endReasonText(self.earlyEndedReason))
+                    return
+                }
+                if self.earlyAcceptedId == raw {
+                    self.handleAccepted(id: raw)
+                    return
+                }
                 self.statusText = video ? "Видеозвонок… ждём ответа" : "Звоним… ждём ответа"
                 self.scheduleCallTimeout(seconds: Self.ringTimeout)
             } catch {
@@ -1160,6 +1215,11 @@ final class CallCenter: ObservableObject {
     }
 
     private func handleAccepted(id: String) {
+        // CallStart ещё не вернул id — придержим событие до его completion.
+        if callId == nil, phase == .outgoing, errorText == nil {
+            earlyAcceptedId = id
+            return
+        }
         guard phase == .outgoing, callId == id, connectedAt == nil else { return }
         cancelCallTimeout()
         phase = .active
@@ -1177,9 +1237,15 @@ final class CallCenter: ObservableObject {
     }
 
     private func handleEnded(id: String, reason: String) {
-        guard phase != .idle, callId == id else { return }
-        let message = endReasonText(reason)
-        finishWithNotice(message)
+        guard phase != .idle else { return }
+        // CallStart ещё не вернул id — придержим событие до его completion.
+        if callId == nil, phase == .outgoing, errorText == nil {
+            earlyEndedId = id
+            earlyEndedReason = reason
+            return
+        }
+        guard callId == id else { return }
+        finishWithNotice(endReasonText(reason))
     }
 
     private func endReasonText(_ reason: String) -> String {
@@ -1260,6 +1326,10 @@ final class CallCenter: ObservableObject {
 
     /// Полный сброс в `.idle`: останавливает медиа, таймеры, отпускает экран и очищает поля.
     private func resetCall() {
+        callAttempt += 1
+        earlyAcceptedId = nil
+        earlyEndedId = nil
+        earlyEndedReason = "ended"
         cancelTimers()
         avatarTask?.cancel()
         avatarTask = nil
@@ -1283,6 +1353,10 @@ final class CallCenter: ObservableObject {
 
     /// Сброс полей перед новым звонком; `newPhase` — `.outgoing` или `.incoming`.
     private func prepareCall(peer: String, video: Bool, incomingVideo: Bool, newPhase: CallPhase) {
+        callAttempt += 1
+        earlyAcceptedId = nil
+        earlyEndedId = nil
+        earlyEndedReason = "ended"
         cancelTimers()
         avatarTask?.cancel()
         avatarTask = nil
@@ -1389,11 +1463,14 @@ final class CallCenter: ObservableObject {
                 }
                 cameraFront = true
             } catch {
+                // Пока запускали камеру, звонок могли завершить — не трогаем уже сброшенное состояние.
+                guard phase == .active, callId == activeCallId else { return }
                 video = false
                 statusText = "Камера недоступна — звонок идёт без видео"
                 Haptics.error()
             }
         } else {
+            guard phase == .active, callId == activeCallId else { return }
             video = false
             statusText = "Нет доступа к камере — звонок идёт без видео"
             Haptics.error()
@@ -1656,7 +1733,7 @@ private struct CallScreenView: View {
                     .foregroundStyle(Sandi.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                statusBlock(alignment: .leading)
+                statusBlock(centered: false)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -1664,7 +1741,9 @@ private struct CallScreenView: View {
 
             Spacer(minLength: 0)
 
-            if center.video {
+            // Локальное превью показываем только в активном звонке: пока идёт дозвон,
+            // камера ещё не запущена (и появляется после ответа).
+            if center.video, center.phase == .active {
                 localPreview
             }
         }
@@ -1715,7 +1794,7 @@ private struct CallScreenView: View {
                     .foregroundStyle(Sandi.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                statusBlock(alignment: .center)
+                statusBlock(centered: true)
             }
         }
     }
@@ -1723,12 +1802,13 @@ private struct CallScreenView: View {
     /// Таймер (если соединение установлено) и/или статус. Ошибки/итоги показываются отдельной
     /// карточкой внизу, поэтому при `errorText != nil` статус здесь не дублируется.
     @ViewBuilder
-    private func statusBlock(alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 4) {
+    private func statusBlock(centered: Bool) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 4) {
             if center.phase == .active, center.connectedAt != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     Text(center.durationText)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(Sandi.text)
                         .contentTransition(.numericText())
                 }
@@ -1736,14 +1816,14 @@ private struct CallScreenView: View {
                     Text(center.statusText)
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(Sandi.gold)
-                        .multilineTextAlignment(alignment == .center ? .center : .leading)
+                        .multilineTextAlignment(centered ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if center.errorText == nil, !center.statusText.isEmpty {
                 Text(center.statusText)
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
                     .foregroundStyle(Sandi.muted)
-                    .multilineTextAlignment(alignment == .center ? .center : .leading)
+                    .multilineTextAlignment(centered ? .center : .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1876,7 +1956,9 @@ private struct CallVideoView: View {
     }
 
     private var placeholderText: String {
-        if center.errorText != nil { return "Звонок не состоялся" }
+        if center.errorText != nil {
+            return center.phase == .outgoing ? "Звонок не состоялся" : "Звонок завершён"
+        }
         if center.phase == .outgoing { return "Ждём ответа…" }
         return "Ожидаем видео…"
     }

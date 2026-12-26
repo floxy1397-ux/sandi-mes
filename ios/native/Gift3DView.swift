@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Foundation
 import SceneKit
 import QuartzCore
 import CoreGraphics
@@ -119,7 +120,7 @@ struct Gift3DView: View {
                 .frame(maxWidth: 560)
             Color.clear.frame(height: 2)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .opacity(appeared ? 1 : 0)
         .scaleEffect(reduceMotion ? 1 : (appeared ? 1 : 0.965))
     }
@@ -179,7 +180,7 @@ struct Gift3DView: View {
             controls(rarity: rarity)
             if reduceMotion {
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "figure.walk.motion")
+                    Image(systemName: "figure.walk")
                         .font(.system(size: 10, weight: .bold))
                         .padding(.top, 1)
                     Text("Автоповорот выключен: в системе включено «Уменьшение движения». Вращайте подарок вручную.")
@@ -212,12 +213,12 @@ struct Gift3DView: View {
         HStack(spacing: 4) {
             Image(systemName: "cube.transparent.fill")
                 .font(.system(size: 9, weight: .bold))
-            Text("NATIVE 3D")
+            Text("3D")
                 .font(.system(size: 9.5, weight: .heavy, design: .rounded))
-                .tracking(0.6)
+                .tracking(0.4)
         }
         .foregroundStyle(Sandi.accent3)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 7)
         .padding(.vertical, 5)
         .background(Capsule().fill(Sandi.accent3.opacity(0.11)))
         .overlay(Capsule().strokeBorder(Sandi.accent3.opacity(0.28), lineWidth: 0.7))
@@ -624,7 +625,7 @@ private struct Gift3DPillButton: View {
 
     var body: some View {
         if showsIndicator {
-            button.accessibilityValue(Text(isOn ? "включён" : "выключен"))
+            button.accessibilityValue(Text(verbatim: isOn ? "включён" : "выключен"))
         } else {
             button
         }
@@ -1153,13 +1154,13 @@ private enum Gift3DTuning {
     static let tiltSensitivity: Float = 0.0065
     static let tiltLimit: Float = 0.68
     static let minZoom: Float = 0.88
-    static let maxZoom: Float = 1.28
+    static let maxZoom: Float = 1.15
     static let idleBeforeAuto: TimeInterval = 1.05
     static let yawDecay: Float = 2.5
     static let tiltDecay: Float = 3.3
     static let resetDuration: TimeInterval = 0.62
 
-    static let cameraZ: Float = 5.9
+    static let cameraZ: Float = 6.2
     static let cameraFOV: CGFloat = 38
 
     static let cardSide: CGFloat = 2.9
@@ -1306,7 +1307,8 @@ private enum Gift3DSceneFactory {
             width: Gift3DTuning.faceSide,
             height: Gift3DTuning.faceSide,
             z: Gift3DTuning.haloZ,
-            order: 20
+            order: 20,
+            blendMode: .add
         )
         haloNode.name = "gift3d.halo"
         haloNode.opacity = 0.7
@@ -1362,7 +1364,7 @@ private enum Gift3DSceneFactory {
         let tintedSparkle = Gift3DArt.sparkleImage(color: palette.rarity, size: 64)
         var sparkles: [Gift3DSparkle] = []
         for index in 0..<16 {
-            let radius = 1.45 + Double(Gift3DArt.hash(index, 31)) * 0.45
+            let radius = 1.18 + Double(Gift3DArt.hash(index, 31)) * 0.34
             let phase = Double(index) * (2.0 * Double.pi / 16.0) + Double(Gift3DArt.hash(index, 32)) * 0.7
             let spin = (index % 2 == 0 ? 1.0 : -1.0) * 0.16
             let speed = spin * (0.70 + Double(Gift3DArt.hash(index, 33)) * 0.60)
@@ -1422,6 +1424,7 @@ private enum Gift3DSceneFactory {
         height: CGFloat,
         z: Float,
         order: Int,
+        blendMode: SCNBlendMode = .alpha,
         doubleSided: Bool = false
     ) -> SCNNode {
         let material = SCNMaterial()
@@ -1433,7 +1436,7 @@ private enum Gift3DSceneFactory {
         material.diffuse.wrapS = .clamp
         material.diffuse.wrapT = .clamp
         material.transparencyMode = .aOne
-        material.blendMode = .alpha
+        material.blendMode = blendMode
         material.isDoubleSided = doubleSided
         material.writesToDepthBuffer = false
         material.readsFromDepthBuffer = true
@@ -1753,11 +1756,15 @@ private enum Gift3DArt {
 
             // Название (подбираем кегль под длину строки) + редкость.
             let titleSize: CGFloat
-            switch gift.title.count {
-            case ...11: titleSize = 58
-            case ...18: titleSize = 48
-            case ...26: titleSize = 40
-            default: titleSize = 34
+            let titleCount = gift.title.count
+            if titleCount <= 11 {
+                titleSize = 58
+            } else if titleCount <= 18 {
+                titleSize = 48
+            } else if titleCount <= 26 {
+                titleSize = 40
+            } else {
+                titleSize = 34
             }
             drawCenteredText(
                 gift.title,

@@ -118,12 +118,12 @@ struct ChatScreenView: View {
                 }
                 .environmentObject(model)
             case .channelCompose:
-                if case .channel(let id, _) = target.kind {
+                if case .channel(let id) = target.kind {
                     ChannelPostComposer(channelId: id, channelTitle: target.title)
                         .environmentObject(model)
                 }
             case .channelPost(let pid):
-                if case .channel(let id, _) = target.kind {
+                if case .channel(let id) = target.kind {
                     ChannelPostDetailView(channelId: id, postId: pid, channelTitle: target.title)
                         .environmentObject(model)
                 }
@@ -686,7 +686,10 @@ struct ChatScreenView: View {
     }
 
     private func sendCircleFile(_ url: URL, _ seconds: Int) {
-        guard !mediaBusy else { return }
+        guard !mediaBusy else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
         mediaBusy = true
         Haptics.medium()
         Task { @MainActor in

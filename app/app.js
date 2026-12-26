@@ -344,9 +344,53 @@ function sortedChats() {
 function giftMini(c) {
   if (!c) return "";
   if (!c.giftIds && !c.gifts) return "";
-  if (window.GiftsUI) return GiftsUI.miniHtml(c.giftIds, c.gifts, { items: c.displayGiftItems });
+  if (window.GiftsUI) return GiftsUI.miniHtml(c.giftIds, c.gifts, { items: c.displayGiftItems, showcase: c.username || "" });
   return c.gifts ? `<span class="pgifts" title="Подарки">${esc(c.gifts)}</span>` : "";
 }
+// витрина «у ника» (как в Telegram): источник закреплённых подарков по нику.
+// Свой ник → me; собеседник/Избранное → запись в chats (giftIds/gifts/displayGiftItems).
+function showcaseSource(owner) {
+  const want = String(owner || "").replace(/^@/, "").trim();
+  if (!want) return null;
+  if (me && want.toLowerCase() === String(me.username || "").toLowerCase()) {
+    return { owner: me.username || want, ids: me.displayGiftIds || "", emojis: me.displayGifts || "", items: me.displayGiftItems || [] };
+  }
+  let c = chats.get(want);
+  if (!c) {
+    const low = want.toLowerCase();
+    for (const x of chats.values()) if (x.type === "user" && String(x.username || "").toLowerCase() === low) { c = x; break; }
+  }
+  if (!c) return null;
+  return { owner: c.username || want, ids: c.giftIds || "", emojis: c.gifts || "", items: c.displayGiftItems || [] };
+}
+// Клик/Enter по мини-подарку «у ника» открывает меню-витрину (GiftShowcase в gifts-showcase.js).
+// Перехватываем в capture-фазе, чтобы не сработали openChat (.item), openInfo (#whoBtn) и т.п.
+// Только для «у ника»: data-showcase-gift ставит miniHtml лишь при opts.showcase (профиль/инфо/шапка/список).
+function openGiftShowcase(owner, giftId) {
+  if (!window.GiftShowcase || typeof GiftShowcase.open !== "function") return false;
+  const src = showcaseSource(owner);
+  if (!src) return false;
+  const list = GiftShowcase.entries(src);
+  if (!list.length) return false; // закреплённых подарков нет — ничего не открываем
+  const found = list.findIndex(x => x.giftId === giftId);
+  GiftShowcase.open({ entries: list, index: found >= 0 ? found : 0, owner: src.owner });
+  return true;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target && e.target.closest ? e.target.closest("[data-showcase-gift]") : null;
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openGiftShowcase(b.getAttribute("data-showcase-owner") || "", b.getAttribute("data-showcase-gift") || "");
+}, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const b = e.target && e.target.closest ? e.target.closest("[data-showcase-gift]") : null;
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openGiftShowcase(b.getAttribute("data-showcase-owner") || "", b.getAttribute("data-showcase-gift") || "");
+}, true);
 function itemHtml(c, extra = "") {
   const unread = c.unread ? `<span class="badge${c.muted ? " muted" : ""}">${c.unread > 99 ? "99+" : c.unread}</span>` : "";
   return `<button class="item${current?.key === c.key ? " sel" : ""}" data-key="${esc(c.key)}">
@@ -462,7 +506,12 @@ function closeChat() {
   ["#chatHead", "#msgs", "#composer", "#subbar", "#recbar", "#stickers", "#pinned"].forEach(s => $(s).classList.add("hidden"));
   renderList();
 }
-window.addEventListener("popstate", () => { if (closeSheet()) { history.pushState(history.state, ""); return; } if (current) closeChat(); });
+window.addEventListener("popstate", () => {
+  // Витрина «у ника» лежит поверх шита: «Назад» закрывает её (или 3D), не трогая профиль/инфо.
+  if (window.GiftShowcase && GiftShowcase.handleBack && GiftShowcase.handleBack()) { history.pushState(history.state, ""); return; }
+  if (closeSheet()) { history.pushState(history.state, ""); return; }
+  if (current) closeChat();
+});
 $("#backBtn").onclick = () => history.state?.chat ? history.back() : closeChat();
 
 function renderHead() {
@@ -1091,7 +1140,8 @@ async function openInfo() {
     const about = c.saved ? "Заметки и сохранённые сообщения. Видите только вы."
       : isBot ? esc((c.bot?.description || "").trim() || "бот · отвечает в чате")
       : roleLabel(c.username) || esc(lastSeenText(c.online, c.lastSeen));
-    const miniNow = c.saved ? GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems }) : GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true, items: c.displayGiftItems });
+    const miniOwner = c.saved ? me.username : c.username;
+    const miniNow = c.saved ? GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems, showcase: miniOwner }) : GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true, items: c.displayGiftItems, showcase: miniOwner });
     openSheet(`<div class="center">${avatarHtml(c.avatar, c.title, 96)}<h3>${esc(c.saved ? "Избранное" : "@" + c.username)}${isBot ? ` <span class="bot-tag">бот</span>` : ""} ${badgeFor(c)}</h3>
       <p class="note">${about}</p>${miniNow ? `<div class="info-gifts" id="infoGifts">${miniNow}</div>` : `<div class="info-gifts" id="infoGifts"></div>`}</div>
         ${isBot && botCmds.length ? botCmdsHtml(c.bot) : ""}
@@ -1136,7 +1186,7 @@ async function openInfo() {
       if (p.displayGifts != null) c.gifts = p.displayGifts;
       if (p.displayGiftIds != null) c.giftIds = p.displayGiftIds;
       if (p.displayGiftItems != null) c.displayGiftItems = p.displayGiftItems;
-      const box = $("#infoGifts"); if (box) box.innerHTML = GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true, items: c.displayGiftItems });
+      const box = $("#infoGifts"); if (box) box.innerHTML = GiftsUI.miniHtml(c.giftIds, c.gifts, { lg: true, items: c.displayGiftItems, showcase: c.username });
       renderHead(); renderList();
     }).catch(() => {});
   }
@@ -1158,7 +1208,7 @@ async function openComments(postId) {
 }
 
 function openProfile() {
-  const profMini = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
+  const profMini = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems, showcase: me.username });
   const profRole = roleLabel(me.username);
   openSheet(`<div class="center"><span id="profAv">${avatarHtml(me.avatar, me.username, 96)}</span><h3>@${esc(me.username)} ${badgeFor({ type: "user", username: me.username })}</h3><p class="note">${esc(me.email)}</p>${profRole ? `<p class="note" style="margin:6px 0 0">${esc(profRole)}</p>` : ""}${profMini ? `<div class="info-gifts prof-gifts" id="profGifts">${profMini}</div>` : ""}</div>
     <button class="rowbtn" id="pAvatar">🎨 <span>Сменить аватарку</span></button>
@@ -2096,7 +2146,7 @@ async function giftsSyncMe() {
     if (current && current.type === "user" && current.username === me.username) {
       current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; current.displayGiftItems = me.displayGiftItems; renderHead();
     }
-    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
+    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems, showcase: me.username });
   } catch {}
 }
 
@@ -2246,8 +2296,8 @@ async function giftsTogglePin(giftId) {
     const own = chats.get(me.username); if (own) { own.gifts = me.displayGifts; own.giftIds = me.displayGiftIds; own.displayGiftItems = me.displayGiftItems; }
     renderList();
     if (current && current.type === "user" && current.username === me.username) { current.gifts = me.displayGifts; current.giftIds = me.displayGiftIds; current.displayGiftItems = me.displayGiftItems; renderHead(); }
-    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
-    const prof = $("#profGifts"); if (prof) prof.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems });
+    const info = $("#infoGifts"); if (info) info.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems, showcase: me.username });
+    const prof = $("#profGifts"); if (prof) prof.innerHTML = GiftsUI.miniHtml(me.displayGiftIds, me.displayGifts, { lg: true, items: me.displayGiftItems, showcase: me.username });
     toast(me.displayGiftIds ? "Подарок у ника" : "Ник без подарков", me.displayGifts ? "У ника: " + me.displayGifts : "Подарки у ника скрыты", { ms: 2600 });
     if (giftsSheetOpen() && giftsState.tab === "mine") giftsRerenderPane({ keepScroll: true });
   } catch (e) { toast("Не вышло", e.message || "Попробуйте ещё раз", { err: true }); }

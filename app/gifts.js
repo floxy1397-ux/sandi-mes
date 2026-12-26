@@ -376,6 +376,9 @@
   /* ---------------- мини-модели «у ника» ---------------- */
   // opts.items — displayGiftItems с сервера: [{ gift, skin, backdrop }] (оформление закреплённых «у ника»).
   // Каждой мини-модели добавляем data-skin/data-backdrop — 2D-скин применяет gifts-skin.js (GiftSkin).
+  // opts.showcase — owner (строка «ник») или { owner } → мини-подарки кликабельны и открывают
+  // меню-витрину «у ника» (GiftShowcase в gifts-showcase.js; клик ловит app.js). Без opts.showcase
+  // разметка остаётся прежней (некликабельной) — для мест, где витрина не нужна.
   function miniHtml(ids, emojis, opts) {
     opts = opts || {};
     var list = String(ids || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 3);
@@ -383,6 +386,18 @@
     if (!list.length) {
       if (emojis) return '<span class="' + cls + '" title="Подарки">' + esc(emojis) + '</span>';
       return "";
+    }
+    var clickable = !!opts.showcase;
+    var owner = "";
+    if (clickable) {
+      if (typeof opts.showcase === "object") owner = String(opts.showcase.owner || "");
+      else if (typeof opts.showcase === "string") owner = opts.showcase;
+    }
+    var ownerAttr = owner ? ' data-showcase-owner="' + attr(owner) + '"' : "";
+    function miniWrap(inner, id, title) {
+      if (!clickable) return inner;
+      return '<span class="gmini-btn" role="button" tabindex="0" data-showcase-gift="' + attr(id) + '"' + ownerAttr +
+        ' aria-label="Открыть витрину: ' + attr(title) + '" title="' + attr(title) + '">' + inner + '</span>';
     }
     var meta = {};
     if (Array.isArray(opts.items)) {
@@ -398,13 +413,13 @@
       var it = catalog[id];
       var em = it ? (it.emoji || "🎁") : "🎁";
       var title = it ? it.title : id;
-      if (failedMinis[id]) return '<span class="gmini-emoji" title="' + attr(title) + '">' + esc(em) + '</span>';
+      if (failedMinis[id]) return miniWrap('<span class="gmini-emoji" title="' + attr(title) + '">' + esc(em) + '</span>', id, title);
       var mi = meta[id] || meta[String(id).toLowerCase()] || {};
       var sk = String(mi.skin || mi.skinId || "classic").trim().toLowerCase() || "classic";
       var bd = String(mi.backdrop || mi.backdropId || "classic").trim().toLowerCase() || "classic";
-      return '<img class="gmini" src="gifts/' + attr(id) + '.png" alt="' + attr(em) + '" title="' + attr(title) + '" data-emoji="' + attr(em) + '" data-mini-id="' + attr(id) + '" data-skin="' + attr(sk) + '" data-backdrop="' + attr(bd) + '" draggable="false" onerror="GiftsUI.miniFail(this)">';
+      return miniWrap('<img class="gmini" src="gifts/' + attr(id) + '.png" alt="' + attr(em) + '" title="' + attr(title) + '" data-emoji="' + attr(em) + '" data-mini-id="' + attr(id) + '" data-skin="' + attr(sk) + '" data-backdrop="' + attr(bd) + '" draggable="false" onerror="GiftsUI.miniFail(this)">', id, title);
     }).join("");
-    return '<span class="' + cls + ' pgifts-3d" title="Подарки">' + out + '</span>';
+    return '<span class="' + cls + ' pgifts-3d' + (clickable ? " pgifts--click" : "") + '" title="Подарки">' + out + '</span>';
   }
   function miniFail(img) {
     if (!img || !img.parentNode) return;

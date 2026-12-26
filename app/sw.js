@@ -1,8 +1,8 @@
 // Sandi: сохраняет оболочку приложения на телефоне, чтобы оно открывалось даже без интернета.
 // Всегда сначала берём свежую версию из сети, а сохранённую — только если сети нет.
-const CACHE = "sandi-shell-v31";
-// gifts-data.js и gifts.js — в оболочке; three.js и gifts-viewer.js грузятся только при открытии 3D-просмотра.
-const SHELL = ["./", "index.html", "app.css", "app.js", "gifts-data.js", "gifts-skin.js", "gifts-skin.css", "gifts.js", "extra.js", "signalr.min.js", "logo.png", "manifest.webmanifest", "apple-touch-icon.png"];
+const CACHE = "sandi-shell-v32";
+// gifts-data.js, gifts.js и gifts-showcase.js — в оболочке; three.js и gifts-viewer.js грузятся только при открытии 3D-просмотра.
+const SHELL = ["./", "index.html", "app.css", "app.js", "gifts-data.js", "gifts-skin.js", "gifts-skin.css", "gifts.js", "gifts-showcase.js", "extra.js", "signalr.min.js", "logo.png", "manifest.webmanifest", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

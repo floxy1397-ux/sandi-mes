@@ -1,0 +1,19 @@
+/* Sandi 2.6 — 2D-скины подарков (web/Android): только gift-участки, без правок общих стилей. */
+
+/* скинованные мини-модели «у ника» и карточки: лёгкое свечение, чтобы скин читался на любом фоне */
+.gmini.gs-skinned{filter:drop-shadow(0 0 2px rgba(255,255,255,.35)) drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+.pgifts--lg .gmini.gs-skinned{filter:drop-shadow(0 0 4px rgba(255,255,255,.4)) drop-shadow(0 4px 7px rgba(0,0,0,.45))}
+.gcard-img.gs-skinned{filter:drop-shadow(0 8px 16px rgba(0,0,0,.38))}
+.gd-art img.gs-skinned{filter:drop-shadow(0 6px 12px rgba(0,0,0,.45))}
+.gview-fb-img.gs-skinned{filter:drop-shadow(0 14px 20px rgba(0,0,0,.45))}
+
+/* 3D-просмотр: список стилей становится кликабельным (примерка всех 14 скинов на любом подарке) */
+button.gv-vopt{
+  font:inherit;font-size:9.5px;text-align:left;cursor:pointer;appearance:none;-webkit-appearance:none;
+  width:100%;color:rgba(255,255,255,.82);transition:background .15s ease,border-color .15s ease,transform .12s ease;
+}
+button.gv-vopt:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22)}
+button.gv-vopt:active{transform:scale(.985)}
+button.gv-vopt:focus-visible{outline:2px solid rgba(139,155,255,.85);outline-offset:1px}
+button.gv-vopt.gv-vopt--sk.on{background:rgba(99,102,241,.32);border-color:rgba(165,180,252,.75)}
+button.gv-vopt.gv-vopt--sk.on b::after{content:" · примерено";font-weight:600;font-size:8px;opacity:.7;color:#c7d2fe}

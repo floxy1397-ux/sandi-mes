@@ -2,10 +2,10 @@
 
 Нативное SwiftUI-приложение: Liquid Glass (iOS 26/27), анимации по мотивам Telegram iOS, чаты, подарки, боты, профиль + веб-режим для звонков/историй/медиа/3D/создания ботов.
 
-- **Версия:** 2.6.0 (build 9), bundle id `app.sandi.messenger` (тот же, что у старой оболочки).
+- **Версия:** 2.6.1 (build 10), bundle id `app.sandi.messenger` (тот же, что у старой оболочки). 2.6.1 — фикс растянутого стеклянного таб-бара из 2.6.0.
 - **Минимум:** iOS 18.0. Liquid Glass — на iOS 26+; на 18–25 — стеклянный fallback.
 - **Бесплатно:** без Apple Developer Program. Установка через AltStore/SideStore (источник `https://floxy1397-ux.github.io/sandi-mes/stores/altstore.json`) или Sideloadly с обычным Apple ID (подпись 7 дней).
-- **Релиз:** https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.6.0-ios
+- **Релиз:** https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.6.1-ios
 - **Подробности, что нативно/что в вебе, анимации, ограничения:** [`../docs/IOS-NATIVE-2.6.0.md`](../docs/IOS-NATIVE-2.6.0.md)
 - **Контракт API:** [`../docs/ios-native-api.md`](../docs/ios-native-api.md)
 

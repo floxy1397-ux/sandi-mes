@@ -25,8 +25,26 @@ struct RootView: View {
                 .allowsHitTesting(false)
         }
         .preferredColorScheme(.dark)
+        .sheet(item: $model.rootModal) { modal in
+            rootModalView(modal)
+                .environmentObject(model)
+        }
         .task {
             if !model.bootstrapped { await model.bootstrap() }
+        }
+    }
+
+    @ViewBuilder
+    private func rootModalView(_ modal: RootModal) -> some View {
+        switch modal {
+        case .contacts: ContactsView()
+        case .newChat: NewChatView()
+        case .createGroup: CreateGroupView()
+        case .createChannel: CreateChannelView()
+        case .ai: AIAssistantView()
+        case .notifications: NotificationsView()
+        case .blocked: BlockedView()
+        case .editProfile: EditProfileView()
         }
     }
 

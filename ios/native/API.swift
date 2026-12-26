@@ -384,6 +384,24 @@ enum Route: Hashable {
     case web(WebTarget)
 }
 
+/// Экраны, которые можно открыть из любого места (в т.ч. из настроек) поверх корня.
+enum RootModal: Identifiable, Hashable {
+    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile
+
+    var id: String {
+        switch self {
+        case .contacts: return "contacts"
+        case .newChat: return "newChat"
+        case .createGroup: return "createGroup"
+        case .createChannel: return "createChannel"
+        case .ai: return "ai"
+        case .notifications: return "notifications"
+        case .blocked: return "blocked"
+        case .editProfile: return "editProfile"
+        }
+    }
+}
+
 struct InAppNotice: Identifiable, Equatable {
     let id = UUID()
     let title: String

@@ -12,7 +12,6 @@ struct SettingsView: View {
     @AppStorage("sandi.notifySound") private var notifySound = true
     @AppStorage("sandi.notifyHaptics") private var notifyHaptics = true
 
-    @State private var sheet: SettingsSheet?
     @State private var promoText = ""
     @State private var promoBusy = false
     @State private var promoMessage: String?
@@ -39,21 +38,21 @@ struct SettingsView: View {
                         .settingsReveal(appeared, index: 0, reduceMotion: reduceMotion)
 
                     section("Общение", subtitle: "Контакты, новые чаты, ИИ и уведомления") {
-                        SettingsActionRow(icon: "person.2.fill", title: "Контакты (кто онлайн)", subtitle: "Люди из ваших чатов и их статус", tint: Sandi.success) { sheet = .contacts }
+                        SettingsActionRow(icon: "person.2.fill", title: "Контакты (кто онлайн)", subtitle: "Люди из ваших чатов и их статус", tint: Sandi.success) { openRoot(.contacts) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "person.badge.plus", title: "Новый чат", subtitle: "Поиск людей по @username", tint: Sandi.accent3) { sheet = .newChat }
+                        SettingsActionRow(icon: "person.badge.plus", title: "Новый чат", subtitle: "Поиск людей по @username", tint: Sandi.accent3) { openRoot(.newChat) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "person.3.fill", title: "Новая группа", subtitle: "Название и участники", tint: Sandi.accent) { sheet = .createGroup }
+                        SettingsActionRow(icon: "person.3.fill", title: "Новая группа", subtitle: "Название и участники", tint: Sandi.accent) { openRoot(.createGroup) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "megaphone.fill", title: "Новый канал", subtitle: "Публичный или приватный", tint: Sandi.accent2) { sheet = .createChannel }
+                        SettingsActionRow(icon: "megaphone.fill", title: "Новый канал", subtitle: "Публичный или приватный", tint: Sandi.accent2) { openRoot(.createChannel) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "sparkles", title: "ИИ-помощник", subtitle: "Ответит по вашей переписке", tint: Sandi.accent2) { sheet = .ai }
+                        SettingsActionRow(icon: "sparkles", title: "ИИ-помощник", subtitle: "Ответит по вашей переписке", tint: Sandi.accent2) { openRoot(.ai) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "bell.fill", title: "Уведомления", subtitle: model.notices.isEmpty ? "Пока пусто" : "\(model.notices.count) новых", tint: Sandi.gold, badge: model.notices.isEmpty ? nil : "\(model.notices.count)") { sheet = .notifications }
+                        SettingsActionRow(icon: "bell.fill", title: "Уведомления", subtitle: model.notices.isEmpty ? "Пока пусто" : "\(model.notices.count) новых", tint: Sandi.gold, badge: model.notices.isEmpty ? nil : "\(model.notices.count)") { openRoot(.notifications) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "hand.raised.fill", title: "Заблокированные", subtitle: "Кого вы заблокировали", tint: Sandi.danger) { sheet = .blocked }
+                        SettingsActionRow(icon: "hand.raised.fill", title: "Заблокированные", subtitle: "Кого вы заблокировали", tint: Sandi.danger) { openRoot(.blocked) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "person.crop.circle", title: "Редактировать профиль", subtitle: "Аватар, @username, пароль, витрина", tint: Sandi.accent3) { sheet = .editProfile }
+                        SettingsActionRow(icon: "person.crop.circle", title: "Редактировать профиль", subtitle: "Аватар, @username, пароль, витрина", tint: Sandi.accent3) { openRoot(.editProfile) }
                     }
 
                     section("Внешний вид и уведомления", subtitle: "Нативные настройки приложения") {
@@ -158,18 +157,6 @@ struct SettingsView: View {
         .safeAreaInset(edge: .top, spacing: 0) { header }
         .preferredColorScheme(.dark)
         .tint(Sandi.accent3)
-        .sheet(item: $sheet) { which in
-            switch which {
-            case .contacts: ContactsView().environmentObject(model)
-            case .newChat: NewChatView().environmentObject(model)
-            case .createGroup: CreateGroupView().environmentObject(model)
-            case .createChannel: CreateChannelView().environmentObject(model)
-            case .ai: AIAssistantView().environmentObject(model)
-            case .notifications: NotificationsView().environmentObject(model)
-            case .blocked: BlockedView().environmentObject(model)
-            case .editProfile: EditProfileView().environmentObject(model)
-            }
-        }
         .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogout, titleVisibility: .visible) {
             Button("Выйти", role: .destructive) {
                 Haptics.medium()
@@ -227,7 +214,7 @@ struct SettingsView: View {
                 .foregroundStyle(model.infinite ? Sandi.gold : Sandi.accent3)
             }
             Spacer(minLength: 0)
-            GlassIconButton(systemName: "pencil", size: 40) { sheet = .editProfile }
+            GlassIconButton(systemName: "pencil", size: 40) { openRoot(.editProfile) }
                 .accessibilityLabel("Редактировать профиль")
         }
         .padding(14)
@@ -321,6 +308,14 @@ struct SettingsView: View {
                 }
             }
         )
+    }
+
+    private func openRoot(_ modal: RootModal) {
+        Haptics.light()
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            model.rootModal = modal
+        }
     }
 
     private func openWeb(_ title: String, js: String?, url: String? = nil) {
@@ -417,22 +412,6 @@ private struct SettingsRowDivider: View {
 
 // MARK: - Модели
 
-private enum SettingsSheet: Identifiable {
-    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile
-
-    var id: String {
-        switch self {
-        case .contacts: return "contacts"
-        case .newChat: return "newChat"
-        case .createGroup: return "createGroup"
-        case .createChannel: return "createChannel"
-        case .ai: return "ai"
-        case .notifications: return "notifications"
-        case .blocked: return "blocked"
-        case .editProfile: return "editProfile"
-        }
-    }
-}
 
 private extension View {
     @ViewBuilder

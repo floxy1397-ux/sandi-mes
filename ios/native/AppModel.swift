@@ -38,6 +38,7 @@ final class AppModel: ObservableObject {
     @Published var bots: [BotFull] = []
     @Published var botsLoading = false
     @Published var notices: [InAppNotice] = []
+    @Published var rootModal: RootModal?
 
     @Published var toast: ToastMessage?
     @Published var offlineError: String?

@@ -1505,10 +1505,22 @@ private struct StoryKindTabs: View {
 /// Лист «Истории»: загрузка GET /stories, горизонтальная лента кружков и список авторов.
 /// Тап по автору — полноэкранный StoryViewer; «+ Добавить историю» — AddStoryView.
 /// Вызывающему достаточно: `.sheet(isPresented:) { StoriesView().environmentObject(model) }`.
+/// Прямое открытие: `StoriesView(initialUsername: "username")` — после успешной загрузки
+/// сразу откроет истории этого автора (если они есть), иначе останется на списке.
 struct StoriesView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Необязательный автор, чьи истории открыть сразу после загрузки (из ленты чатов).
+    /// `nil` — обычный список; `StoriesView()` работает как раньше.
+    var initialUsername: String? = nil
+
+    /// Явный init: сохраняет `StoriesView()` и добавляет `StoriesView(initialUsername:)`
+    /// (у структуры есть private @State, поэтому синтезированный memberwise init недоступен извне).
+    init(initialUsername: String? = nil) {
+        self.initialUsername = initialUsername
+    }
 
     @State private var items: [StoryItem] = []
     @State private var loading = true
@@ -1516,6 +1528,8 @@ struct StoriesView: View {
     @State private var errorText: String?
     @State private var showAdd = false
     @State private var viewerTarget: StoryViewerTarget?
+    /// Авто-открытие историй из `initialUsername` — один раз за показ листа.
+    @State private var didAutoOpen = false
     @State private var localToast: ToastMessage?
     @State private var toastTask: Task<Void, Never>?
 

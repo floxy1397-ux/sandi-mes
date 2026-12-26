@@ -18,6 +18,10 @@ import CoreGraphics
 // Публичный API: `Gift3DView(giftId:)` (окружение — `AppModel` через
 // `.environmentObject(model)`), например:
 //     .sheet(item: $gift3D) { id in Gift3DView(giftId: id).environmentObject(model) }
+//
+// Скины и фоны: `Gift3DView(giftId:initialSkin:initialBackdrop:)`. Внутри —
+// компактный выбор 14 скинов и 20 фонов; текстура карточки пересобирается
+// через `GiftSkinEngine.image`, а кант/искры/свечение/фон — из `Gift3DTheme`.
 
 struct Gift3DView: View {
     let giftId: String
@@ -25,6 +29,10 @@ struct Gift3DView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
+    @State private var currentSkin: String
+    @State private var currentBackdrop: String
+    @State private var themeArt: UIImage? = nil
+    @State private var themeArtKey: String = ""
     @State private var appeared = false
     @State private var autoRotate = true
     @State private var resetToken = 0
@@ -32,11 +40,17 @@ struct Gift3DView: View {
     @State private var loadAttempted = false
     @State private var leavePending = false
 
+    init(giftId: String, initialSkin: String = "classic", initialBackdrop: String = "") {
+        self.giftId = giftId
+        _currentSkin = State(initialValue: GiftSkinEngine.skin(initialSkin).id)
+        _currentBackdrop = State(initialValue: initialBackdrop.isEmpty ? "classic" : GiftSkinEngine.backdrop(initialBackdrop).id)
+    }
+
     // MARK: Body
 
     var body: some View {
         ZStack {
-            Gift3DBackdrop(rarity: gift.map { Sandi.rarityColor($0.rarity) } ?? Sandi.muted)
+            Gift3DBackdrop(rarity: gift.map { Sandi.rarityColor($0.rarity) } ?? Sandi.muted, theme: backdropTheme)
                 .ignoresSafeArea()
             mainContent
         }
@@ -78,6 +92,15 @@ struct Gift3DView: View {
         return isLoadingGift ? Sandi.accent3 : Sandi.danger
     }
 
+    /// Тема сцены/фона для текущих скина и фона (даже пока подарок ещё грузится).
+    private var backdropTheme: Gift3DTheme {
+        Gift3DTheme.make(rarity: gift?.rarity ?? "", skinId: currentSkin, backdropId: currentBackdrop)
+    }
+
+    private func themeKey(for gift: GiftDef) -> String {
+        "\(gift.id)|\(currentSkin)|\(currentBackdrop)"
+    }
+
     @ViewBuilder
     private var mainContent: some View {
         if let gift {
@@ -108,11 +131,15 @@ struct Gift3DView: View {
 
     private func loaded(_ gift: GiftDef) -> some View {
         let palette = Gift3DPalette(gift: gift)
-        let art = Gift3DArt.artImage(for: gift, giftId: giftId, palette: palette)
+        let theme = Gift3DTheme.make(rarity: gift.rarity, skinId: currentSkin, backdropId: currentBackdrop)
+        let baseArt = Gift3DArt.artImage(for: gift, giftId: giftId, palette: palette)
+        let art = themeArt ?? baseArt
         let rarity = Sandi.rarityColor(gift.rarity)
+        let key = themeKey(for: gift)
+        let artKey = themeArtKey == key ? "theme" : "base"
         return VStack(spacing: 0) {
-            stage(gift: gift, art: art, palette: palette, rarity: rarity)
-                .frame(maxWidth: 640, minHeight: 230, maxHeight: .infinity)
+            stage(gift: gift, art: art, palette: palette, rarity: rarity, theme: theme, artKey: artKey)
+                .frame(maxWidth: 640, minHeight: 150, maxHeight: .infinity)
             infoPanel(gift: gift, rarity: rarity)
                 .padding(.horizontal, 18)
                 .padding(.top, 2)
@@ -123,16 +150,21 @@ struct Gift3DView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .opacity(appeared ? 1 : 0)
         .scaleEffect(reduceMotion ? 1 : (appeared ? 1 : 0.965))
+        .task(id: key) {
+            await loadThemeArt(for: gift)
+        }
     }
 
-    private func stage(gift: GiftDef, art: UIImage, palette: Gift3DPalette, rarity: Color) -> some View {
+    private func stage(gift: GiftDef, art: UIImage, palette: Gift3DPalette, rarity: Color, theme: Gift3DTheme, artKey: String) -> some View {
         ZStack {
-            Gift3DStageAura(rarity: rarity, reduceMotion: reduceMotion)
+            Gift3DStageAura(rarity: theme.glowColor, reduceMotion: reduceMotion)
                 .allowsHitTesting(false)
             GiftSceneKitView(
                 gift: gift,
                 texture: art,
                 palette: palette,
+                theme: theme,
+                renderKey: theme.key + "|" + artKey,
                 autoRotate: autoRotate && !reduceMotion,
                 reduceMotion: reduceMotion,
                 resetToken: resetToken,
@@ -177,6 +209,7 @@ struct Gift3DView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             factsRow(gift: gift)
+            themePicker(tint: rarity)
             controls(rarity: rarity)
             if reduceMotion {
                 HStack(alignment: .top, spacing: 6) {
@@ -261,6 +294,73 @@ struct Gift3DView: View {
             PrimaryButton(title: "Подарить", systemImage: "gift.fill") {
                 openGiftDetails()
             }
+        }
+    }
+
+    // MARK: Скин и фон
+
+    private func themePicker(tint: Color) -> some View {
+        let skin = GiftSkinEngine.skin(currentSkin)
+        let backdrop = GiftSkinEngine.backdrop(currentBackdrop)
+        let skinChips = GiftSkinEngine.skins.map { Gift3DThemeChipItem(id: $0.id, name: $0.name, from: $0.from, to: $0.to, isSkin: true) }
+        let backdropChips = GiftSkinEngine.backdrops.map { Gift3DThemeChipItem(id: $0.id, name: $0.name, from: $0.from, to: $0.to, isSkin: false) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "paintpalette.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(tint)
+                Text("Скин: \(skin.name)")
+                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Sandi.text)
+                    .lineLimit(1)
+                Text("· Фон: \(backdrop.name)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Sandi.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+            }
+            Gift3DThemeChips(title: "Скин", items: skinChips, selectedId: currentSkin, tint: tint) { id in
+                selectSkin(id)
+            }
+            Gift3DThemeChips(title: "Фон", items: backdropChips, selectedId: currentBackdrop, tint: tint) { id in
+                selectBackdrop(id)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func selectSkin(_ id: String) {
+        let next = GiftSkinEngine.skin(id).id
+        guard next != currentSkin else { return }
+        withAnimation(reduceMotion ? nil : Motion.soft) { currentSkin = next }
+    }
+
+    private func selectBackdrop(_ id: String) {
+        let next = GiftSkinEngine.backdrop(id).id
+        guard next != currentBackdrop else { return }
+        withAnimation(reduceMotion ? nil : Motion.soft) { currentBackdrop = next }
+    }
+
+    /// Пересобирает текстуру карточки под текущий скин/фон (в фоне), не блокируя UI.
+    private func loadThemeArt(for gift: GiftDef) async {
+        let key = themeKey(for: gift)
+        if themeArtKey == key { return }
+        let gid = gift.id
+        let modelId = gift.model
+        let skin = currentSkin
+        let backdrop = currentBackdrop
+        let rendered: UIImage? = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let image = GiftSkinEngine.image(giftId: gid, model: modelId, skinId: skin, backdropId: backdrop, size: 256)
+                continuation.resume(returning: image)
+            }
+        }
+        guard !Task.isCancelled else { return }
+        Task { @MainActor in
+            guard themeKey(for: gift) == key else { return }
+            themeArt = rendered
+            themeArtKey = key
         }
     }
 
@@ -353,9 +453,10 @@ struct Gift3DView: View {
 
 // MARK: - Фон листа и декоративные слои
 
-/// Тёмный градиент Sandi + радиальное свечение редкости + холодные пятна по краям.
+/// Тёмный градиент Sandi + свечение редкости + цветовые пятна выбранных скина/фона.
 private struct Gift3DBackdrop: View {
     let rarity: Color
+    let theme: Gift3DTheme
 
     var body: some View {
         ZStack {
@@ -365,25 +466,31 @@ private struct Gift3DBackdrop: View {
                 endPoint: .bottom
             )
             RadialGradient(
-                colors: [rarity.opacity(0.26), rarity.opacity(0.10), Color.clear],
+                colors: [theme.glowColor.opacity(0.34), theme.glowColor.opacity(0.12), Color.clear],
                 center: UnitPoint(x: 0.5, y: 0.36),
                 startRadius: 10,
                 endRadius: 440
             )
             RadialGradient(
-                colors: [Sandi.accent.opacity(0.18), Color.clear],
+                colors: [Color(uiColor: theme.backdropFrom).opacity(0.38), Color.clear],
                 center: UnitPoint(x: 0.02, y: 0.06),
                 startRadius: 20,
                 endRadius: 380
             )
             RadialGradient(
-                colors: [Sandi.accent2.opacity(0.16), Color.clear],
+                colors: [Color(uiColor: theme.backdropTo).opacity(0.34), Color.clear],
                 center: UnitPoint(x: 0.98, y: 0.82),
                 startRadius: 20,
                 endRadius: 400
             )
             RadialGradient(
-                colors: [Color.clear, Color.black.opacity(0.42)],
+                colors: [rarity.opacity(0.20), Color.clear],
+                center: UnitPoint(x: 0.5, y: 0.08),
+                startRadius: 10,
+                endRadius: 320
+            )
+            RadialGradient(
+                colors: [Color.clear, Color.black.opacity(0.46)],
                 center: .center,
                 startRadius: 180,
                 endRadius: 560
@@ -666,12 +773,174 @@ private struct Gift3DPillButton: View {
     }
 }
 
+// MARK: - Тема 3D-сцены: скин + фон
+
+/// Цвета, которые скин/фон задают сцене: свечение (halo/aura/искры/фон),
+/// кант карточки и оттенки задника. Текстура арта приходит отдельно.
+private struct Gift3DTheme {
+    let skinId: String
+    let backdropId: String
+    let glow: UIColor
+    let rim: UIColor
+    let backdropFrom: UIColor
+    let backdropTo: UIColor
+
+    var key: String { "\(skinId)|\(backdropId)" }
+    var glowColor: Color { Color(uiColor: glow) }
+
+    static func make(rarity: String, skinId: String, backdropId: String) -> Gift3DTheme {
+        let skin = GiftSkinEngine.skin(skinId)
+        let backdrop = GiftSkinEngine.backdrop(backdropId)
+        let rarityColor = Gift3DPalette.rarityColor(rarity)
+        let skinIsClassic = skin.id == "classic"
+        let backdropIsClassic = backdrop.id == "classic"
+
+        let skinFrom = Gift3DPalette.hexColor(skin.from, fallback: rarityColor)
+        let skinTo = Gift3DPalette.hexColor(skin.to, fallback: rarityColor)
+        let skinTint = GiftSkinEngine.skinTintColor(skin.id)
+        let backdropFrom = Gift3DPalette.hexColor(backdrop.from, fallback: rarityColor)
+        let backdropTo = Gift3DPalette.hexColor(backdrop.to, fallback: rarityColor)
+
+        // Свечение: классика+классика — редкость подарка (как раньше);
+        // иначе вклад дают скин и/или фон.
+        let glow: UIColor
+        if skinIsClassic && backdropIsClassic {
+            glow = rarityColor
+        } else if skinIsClassic {
+            glow = backdropTo
+        } else if backdropIsClassic {
+            glow = GiftSkinEngine.skinGlowColor(skin.id)
+        } else {
+            glow = Gift3DPalette.mixColor(GiftSkinEngine.skinGlowColor(skin.id), backdropTo, 0.5)
+        }
+
+        // Кант: классический скин — золото (как в оригинале), иначе tint скина.
+        let rim: UIColor = skinIsClassic ? Gift3DPalette.hexColor("F6C453", fallback: rarityColor) : skinTint
+
+        // Оттенки задника: фон важнее, затем скин; классика+классика — цвета фона.
+        let from: UIColor
+        let to: UIColor
+        if !backdropIsClassic {
+            from = backdropFrom
+            to = backdropTo
+        } else if !skinIsClassic {
+            from = skinFrom
+            to = skinTo
+        } else {
+            from = backdropFrom
+            to = backdropTo
+        }
+
+        return Gift3DTheme(
+            skinId: skin.id,
+            backdropId: backdrop.id,
+            glow: glow,
+            rim: rim,
+            backdropFrom: from,
+            backdropTo: to
+        )
+    }
+}
+
+/// Один чип выбора скина/фона (свотч-градиент).
+private struct Gift3DThemeChipItem: Identifiable {
+    let id: String
+    let name: String
+    let from: String
+    let to: String
+    let isSkin: Bool
+}
+
+/// Компактная горизонтальная лента чипов: 14 скинов (скруглённые квадраты)
+/// или 20 фонов (кружки). Подпись выбранного — в `themePicker`.
+private struct Gift3DThemeChips: View {
+    let title: String
+    let items: [Gift3DThemeChipItem]
+    let selectedId: String
+    let tint: Color
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(Sandi.faint)
+                .frame(width: 28, alignment: .leading)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(items) { item in
+                            Button {
+                                Haptics.selection()
+                                onSelect(item.id)
+                            } label: {
+                                chip(item)
+                            }
+                            .buttonStyle(.plain)
+                            .id(item.id)
+                            .accessibilityLabel(Text("\(title): \(item.name)"))
+                            .accessibilityAddTraits(item.id == selectedId ? .isSelected : [])
+                        }
+                    }
+                    .padding(.vertical, 2)
+                    .padding(.trailing, 4)
+                }
+                .onAppear {
+                    proxy.scrollTo(selectedId, anchor: .center)
+                }
+                .onChange(of: selectedId) { _, newValue in
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(newValue, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func chip(_ item: Gift3DThemeChipItem) -> some View {
+        let selected = item.id == selectedId
+        let fromColor = Color(uiColor: GiftSkinEngine.uiColor(hex: item.from))
+        let toColor = Color(uiColor: GiftSkinEngine.uiColor(hex: item.to))
+        return ZStack {
+            if item.isSkin {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LinearGradient(colors: [fromColor, toColor], startPoint: .topLeading, endPoint: .bottomTrailing))
+            } else {
+                Circle()
+                    .fill(LinearGradient(colors: [fromColor, toColor], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .black))
+                    .foregroundStyle(Color.white)
+                    .shadow(color: Color.black.opacity(0.65), radius: 2, x: 0, y: 1)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .overlay {
+            if item.isSkin {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(selected ? Color.white : Color.white.opacity(0.18), lineWidth: selected ? 2 : 0.8)
+            } else {
+                Circle()
+                    .strokeBorder(selected ? Color.white : Color.white.opacity(0.18), lineWidth: selected ? 2 : 0.8)
+            }
+        }
+        .scaleEffect(selected ? 1.08 : 1)
+        .opacity(selected ? 1 : 0.72)
+        .shadow(color: selected ? tint.opacity(0.60) : Color.clear, radius: 5)
+        .frame(width: 32, height: 32)
+    }
+}
+
 // MARK: - SceneKit: UIViewRepresentable и координатор
 
 private struct GiftSceneKitView: UIViewRepresentable {
     let gift: GiftDef
     let texture: UIImage
     let palette: Gift3DPalette
+    let theme: Gift3DTheme
+    let renderKey: String
     let autoRotate: Bool
     let reduceMotion: Bool
     let resetToken: Int
@@ -706,6 +975,7 @@ private struct GiftSceneKitView: UIViewRepresentable {
         private var autoRotate: Bool
         private var reduceMotion: Bool
         private var lastResetToken: Int
+        private var lastRenderKey: String
 
         private var yaw: Float = Gift3DTuning.homeYaw
         private var tilt: Float = 0
@@ -737,6 +1007,7 @@ private struct GiftSceneKitView: UIViewRepresentable {
             self.autoRotate = parent.autoRotate
             self.reduceMotion = parent.reduceMotion
             self.lastResetToken = parent.resetToken
+            self.lastRenderKey = parent.renderKey
             super.init()
         }
 
@@ -764,6 +1035,7 @@ private struct GiftSceneKitView: UIViewRepresentable {
             scnView.delegate = self
             view = scnView
             renderingActive = true
+            applyAppearance(theme: parent.theme, texture: parent.texture)
 
             let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
             pan.maximumNumberOfTouches = 1
@@ -817,6 +1089,45 @@ private struct GiftSceneKitView: UIViewRepresentable {
             if newParent.resetToken != lastResetToken {
                 lastResetToken = newParent.resetToken
                 requestReset()
+            }
+
+            if newParent.renderKey != lastRenderKey {
+                lastRenderKey = newParent.renderKey
+                applyAppearance(theme: newParent.theme, texture: newParent.texture)
+            }
+        }
+
+        /// Обновляет текстуру арта, кант, свечение (halo/aura) и искры под скин/фон.
+        /// Вращение/масштаб/жесты при этом не сбрасываются.
+        private func applyAppearance(theme: Gift3DTheme, texture: UIImage) {
+            guard let nodes else { return }
+
+            if let artMaterial = (nodes.artNode.geometry as? SCNPlane)?.materials.first {
+                artMaterial.diffuse.contents = texture
+            }
+            nodes.bodyMaterial.diffuse.contents = theme.rim
+
+            let glowImage = Gift3DArt.radialGlowImage(color: theme.glow, size: 256)
+            if let haloMaterial = (nodes.haloNode.geometry as? SCNPlane)?.materials.first {
+                haloMaterial.diffuse.contents = glowImage
+            }
+            if let auraMaterial = (nodes.auraNode.geometry as? SCNPlane)?.materials.first {
+                auraMaterial.diffuse.contents = glowImage
+            }
+
+            let tintedSparkle = Gift3DArt.sparkleImage(color: theme.glow, size: 64)
+            let whiteSparkle = Gift3DArt.sparkleImage(color: UIColor.white, size: 64)
+            for (index, sparkle) in nodes.sparkles.enumerated() {
+                if let material = (sparkle.node.geometry as? SCNPlane)?.materials.first {
+                    material.diffuse.contents = index % 3 == 0 ? tintedSparkle : whiteSparkle
+                }
+            }
+
+            // Reduce Motion: сцена на паузе — на время обновления текстур будим рендер,
+            // чтобы новый скин/фон реально отрисовался, затем снова ставим на паузу.
+            if reduceMotion {
+                resumeRendering()
+                schedulePauseIfNeeded()
             }
         }
 
@@ -1200,6 +1511,8 @@ private struct Gift3DSceneNodes {
     let cardRoot: SCNNode
     let auraNode: SCNNode
     let haloNode: SCNNode
+    let artNode: SCNNode
+    let bodyMaterial: SCNMaterial
     let sheenMaterial: SCNMaterial
     let sparkles: [Gift3DSparkle]
 }
@@ -1273,7 +1586,8 @@ private enum Gift3DSceneFactory {
         )
         let bodyGeometry = SCNShape(path: shapePath, extrusionDepth: Gift3DTuning.bodyDepth)
         bodyGeometry.chamferRadius = Gift3DTuning.chamfer
-        bodyGeometry.materials = [Gift3DArt.metalMaterial(palette: palette)]
+        let bodyMaterial = Gift3DArt.metalMaterial(palette: palette)
+        bodyGeometry.materials = [bodyMaterial]
         let bodyNode = SCNNode(geometry: bodyGeometry)
         bodyNode.name = "gift3d.body"
         cardRoot.addChildNode(bodyNode)
@@ -1411,6 +1725,8 @@ private enum Gift3DSceneFactory {
             cardRoot: cardRoot,
             auraNode: auraNode,
             haloNode: haloNode,
+            artNode: artNode,
+            bodyMaterial: bodyMaterial,
             sheenMaterial: sheenMaterial,
             sparkles: sparkles
         )
@@ -1498,6 +1814,26 @@ private struct Gift3DPalette {
         if r.contains("эпич") || r.contains("epic") { return UIColor(red: 0.70, green: 0.53, blue: 1.00, alpha: 1) } // B388FF
         if r.contains("редк") || r.contains("rare") { return UIColor(red: 0.36, green: 0.78, blue: 1.00, alpha: 1) } // 5CC8FF
         return UIColor(red: 0.60, green: 0.64, blue: 0.78, alpha: 1) // 9AA3C7
+    }
+
+    /// Линейное смешение двух UIColor (для темы: скин + фон).
+    static func mixColor(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
+        var ar: CGFloat = 0
+        var ag: CGFloat = 0
+        var ab: CGFloat = 0
+        var aa: CGFloat = 0
+        var br: CGFloat = 0
+        var bg: CGFloat = 0
+        var bb: CGFloat = 0
+        var ba: CGFloat = 0
+        guard a.getRed(&ar, green: &ag, blue: &ab, alpha: &aa), b.getRed(&br, green: &bg, blue: &bb, alpha: &ba) else { return a }
+        let k = min(1, max(0, t))
+        return UIColor(
+            red: min(1, max(0, ar + (br - ar) * k)),
+            green: min(1, max(0, ag + (bg - ag) * k)),
+            blue: min(1, max(0, ab + (bb - ab) * k)),
+            alpha: min(1, max(0, aa + (ba - aa) * k))
+        )
     }
 
     static func hexColor(_ hex: String, fallback: UIColor) -> UIColor {

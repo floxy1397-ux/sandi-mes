@@ -1,6 +1,6 @@
 import SwiftUI
 import UIKit
-import AVFoundation
+@preconcurrency import AVFoundation
 
 // MARK: - Нативные звонки Sandi (SignalR-релей, без WebRTC)
 //
@@ -335,6 +335,9 @@ final class SignalRClient {
                 chunk = text
             case .data(let data):
                 chunk = String(decoding: data, as: UTF8.self)
+            @unknown default:
+                // Будущие виды сообщений URLSessionWebSocketTask игнорируем.
+                continue
             }
             buffer.append(chunk)
             // Один WS-фрейм может содержать несколько кадров SignalR и/или часть кадра — режем по 0x1E.
@@ -669,7 +672,9 @@ private final class ConverterInputBox: @unchecked Sendable {
 /// Каждый кадр (не чаще 12 раз в секунду) уменьшается до 320 px по длинной стороне и кодируется
 /// в JPEG quality 0.6; готовый `Data` уходит в `onFrame` (вызывается на фоновой очереди).
 /// Ориентация буферов — портрет (90°); для iPad в ландшафте угол берётся из ориентации окна.
-private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+/// `@unchecked Sendable`: все операции с `AVCaptureSession` сериализованы на `sessionQueue`,
+/// кадры обрабатываются на `frameQueue`; флаги `running`/`position` меняются только на `sessionQueue`.
+private final class CallVideoEngine: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "app.sandi.calls.video.session", qos: .userInitiated)
     private let frameQueue = DispatchQueue(label: "app.sandi.calls.video.frames", qos: .userInteractive)
@@ -2086,6 +2091,7 @@ private struct CallHistoryEntry: Decodable, Identifiable {
 /// Лист «Звонки»: история из `GET /calls`, тап по строке открывает чат,
 /// кнопка в строке — позвонить (лист закрывается, звонок стартует через 0.35 с).
 struct CallsHistoryView: View {
+    var isTab: Bool = false
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2137,10 +2143,12 @@ struct CallsHistoryView: View {
                 Task { await load() }
             }
             .accessibilityLabel("Обновить историю звонков")
-            GlassIconButton(systemName: "xmark", size: 42) {
-                dismiss()
+            if !isTab {
+                GlassIconButton(systemName: "xmark", size: 42) {
+                    dismiss()
+                }
+                .accessibilityLabel("Закрыть")
             }
-            .accessibilityLabel("Закрыть")
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)

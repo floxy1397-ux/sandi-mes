@@ -3,7 +3,7 @@ import SwiftUI
 import AudioToolbox
 
 enum AppTab: Hashable {
-    case chats, gifts, bots, profile
+    case chats, settings, calls, gifts, bots, profile
 }
 
 @MainActor
@@ -39,6 +39,10 @@ final class AppModel: ObservableObject {
     @Published var botsLoading = false
     @Published var notices: [InAppNotice] = []
     @Published var rootModal: RootModal?
+    @Published var badgeOwner: String?
+    @Published var badgeDevelopers: [String] = []
+    @Published var badgeManagers: [String] = []
+    @Published var badgeChannels: [Int64] = []
     /// Подсказка, кому подарить подарок (из профиля собеседника).
     @Published var giftRecipientHint: String?
 
@@ -73,6 +77,8 @@ final class AppModel: ObservableObject {
             case "gifts": self.tab = .gifts
             case "bots": self.tab = .bots
             case "profile": self.tab = .profile
+            case "settings": self.tab = .settings
+            case "calls": self.tab = .calls
             default: self.tab = .chats
             }
         }
@@ -208,6 +214,8 @@ final class AppModel: ObservableObject {
         CallCenter.shared.configure(token: r.token, myUsername: m.username)
         if !needUsername {
             await loadAll()
+        } else {
+            await loadBadges()
         }
     }
 
@@ -284,6 +292,7 @@ final class AppModel: ObservableObject {
         path.removeAll()
         tab = .chats
         chats = []; gifts = []; myGifts = []; backdrops = []; skins = []; bots = []; coins = 0; infinite = false
+        badgeOwner = nil; badgeDevelopers = []; badgeManagers = []; badgeChannels = []
         needUsername = false; authError = nil; offlineError = nil
         Keychain.clear()
         if let t { Task { try? await API.requestVoid("POST", "/auth/logout", token: t) } }
@@ -292,10 +301,44 @@ final class AppModel: ObservableObject {
     // MARK: - Загрузка
 
     func loadAll() async {
+        await loadBadges()
         await loadBots()
         await refreshChats()
         await loadCoins()
         await loadMyGifts()
+    }
+
+    // MARK: - Бейджи (владелец/администраторы)
+
+    func loadBadges() async {
+        guard let token else { return }
+        if let b: BadgesResponse = try? await API.request("GET", "/badges", token: token) {
+            badgeOwner = b.owner
+            badgeDevelopers = b.developers
+            badgeManagers = b.managers ?? []
+            badgeChannels = b.channels
+        }
+    }
+
+    /// Роль для ника: «Создатель · Администратор» у владельца, «Администратор» у команды.
+    func roleLabel(for username: String?) -> String? {
+        guard let raw = username?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let low = raw.lowercased()
+        if let o = badgeOwner, o.lowercased() == low { return "Создатель · Администратор" }
+        if badgeDevelopers.contains(where: { $0.lowercased() == low }) || badgeManagers.contains(where: { $0.lowercased() == low }) {
+            return "Администратор"
+        }
+        return nil
+    }
+
+    func isCreator(_ username: String?) -> Bool {
+        guard let raw = username?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return false }
+        if let o = badgeOwner, o.lowercased() == raw.lowercased() { return true }
+        return infinite && (me?.username ?? "").lowercased() == raw.lowercased()
+    }
+
+    func isStaff(_ username: String?) -> Bool {
+        roleLabel(for: username) != nil
     }
 
     func loadBots() async {
@@ -651,6 +694,17 @@ final class AppModel: ObservableObject {
 
     func clearNotices() {
         notices.removeAll()
+    }
+
+    /// Тест уведомлений: добавляет заметку в список и проигрывает звук/вибрацию по настройкам.
+    func testNotification() {
+        let snd = (UserDefaults.standard.object(forKey: "sandi.notifySound") as? Bool) ?? true
+        let vib = (UserDefaults.standard.object(forKey: "sandi.notifyHaptics") as? Bool) ?? true
+        if snd { AudioServicesPlaySystemSound(1007) }
+        if vib { Haptics.medium() }
+        let stamp = Fmt.messageTime(nowISO())
+        notices.insert(InAppNotice(title: "Sandi", text: "Проверка уведомлений · \(stamp): звук, вибрация и список работают.", date: Date(), target: nil), at: 0)
+        if notices.count > 120 { notices.removeLast(notices.count - 120) }
     }
 
     // MARK: - Хелперы подарков

@@ -405,6 +405,13 @@ enum RootModal: Identifiable, Hashable {
     }
 }
 
+struct BadgesResponse: Decodable {
+    let developers: [String]
+    let managers: [String]?
+    let channels: [Int64]
+    let owner: String?
+}
+
 struct InAppNotice: Identifiable, Equatable {
     let id = UUID()
     let title: String

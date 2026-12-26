@@ -7,6 +7,7 @@ struct ChatListView: View {
     @State private var search = ""
     @State private var showSearch = false
     @State private var activeSheet: ListSheet?
+    @State private var topRefresh = 0
     @FocusState private var searchFocused: Bool
 
     private var filtered: [ChatEntry] {
@@ -17,7 +18,20 @@ struct ChatListView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 2) {
+            VStack(spacing: 8) {
+                if search.isEmpty {
+                    VStack(spacing: 8) {
+                        ChatsStoriesStrip(
+                            onOpen: { name in activeSheet = (name == nil ? .stories : .storiesFor(name ?? "")) },
+                            onAdd: { activeSheet = .addStory },
+                            refreshID: topRefresh
+                        )
+                        ChatsAIButton { activeSheet = .ai }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                }
+                LazyVStack(spacing: 2) {
                 if model.chatsLoading && model.chats.isEmpty {
                     skeletonList
                 } else if let err = model.chatsError, model.chats.isEmpty {
@@ -32,7 +46,7 @@ struct ChatListView: View {
                     EmptyStateView(
                         icon: search.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass",
                         title: search.isEmpty ? "Пока нет чатов" : "Ничего не найдено",
-                        subtitle: search.isEmpty ? "Начните новый чат — или создайте бота во вкладке «Боты»." : "Попробуйте изменить запрос."
+                        subtitle: search.isEmpty ? "Начните новый чат через «+» — или создайте бота в редакторе." : "Попробуйте изменить запрос."
                     )
                     .padding(.top, 30)
                 } else {
@@ -60,11 +74,12 @@ struct ChatListView: View {
                             .zIndex(Double(filtered.count - idx))
                     }
                 }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+                .padding(.bottom, 104)
+                .animation(Motion.soft, value: filtered.map { $0.id })
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .padding(.bottom, 104)
-            .animation(Motion.soft, value: filtered.map { $0.id })
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.refreshChats() }
@@ -83,7 +98,7 @@ struct ChatListView: View {
         }
         .animation(Motion.appear, value: showSearch)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(item: $activeSheet) { sheet in
+        .sheet(item: $activeSheet, onDismiss: { topRefresh += 1 }) { sheet in
             switch sheet {
             case .settings:
                 SettingsView().environmentObject(model)
@@ -107,6 +122,10 @@ struct ChatListView: View {
                 EditProfileView().environmentObject(model)
             case .stories:
                 StoriesView().environmentObject(model)
+            case .storiesFor(let name):
+                StoriesView(initialUsername: name).environmentObject(model)
+            case .addStory:
+                AddStoryView().environmentObject(model)
             case .calls:
                 CallsHistoryView().environmentObject(model)
             case .channelSearch:
@@ -138,19 +157,24 @@ struct ChatListView: View {
             Button { activeSheet = .createGroup } label: { Label("Новая группа", systemImage: "person.3.fill") }
             Button { activeSheet = .createChannel } label: { Label("Новый канал", systemImage: "megaphone.fill") }
             Button { activeSheet = .contacts } label: { Label("Контакты (кто онлайн)", systemImage: "circle.dashed") }
-            Button { activeSheet = .stories } label: { Label("Истории", systemImage: "play.circle.fill") }
             Button { activeSheet = .channelSearch } label: { Label("Найти канал", systemImage: "magnifyingglass") }
-            Button { activeSheet = .calls } label: { Label("Звонки", systemImage: "phone.fill") }
-            Button { activeSheet = .ai } label: { Label("ИИ-помощник", systemImage: "sparkles") }
+            Divider()
             Button { activeSheet = .notifications } label: { Label("Уведомления", systemImage: "bell.fill") }
             Button { activeSheet = .blocked } label: { Label("Заблокированные", systemImage: "hand.raised.fill") }
+            Button { activeSheet = .botStudio } label: { Label("Редактор ботов", systemImage: "slider.horizontal.3") }
             Button {
                 Haptics.selection()
                 withAnimation(Motion.tab) { model.tab = .bots }
             } label: { Label("Боты", systemImage: "cpu") }
-            Button { activeSheet = .botStudio } label: { Label("Редактор ботов", systemImage: "slider.horizontal.3") }
             Divider()
-            Button { activeSheet = .settings } label: { Label("Настройки", systemImage: "gearshape.fill") }
+            Button {
+                Haptics.selection()
+                withAnimation(Motion.tab) { model.tab = .profile }
+            } label: { Label("Мой профиль", systemImage: "person.fill") }
+            Button {
+                Haptics.selection()
+                withAnimation(Motion.tab) { model.tab = .gifts }
+            } label: { Label("Мои подарки", systemImage: "gift.fill") }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 16, weight: .bold))
@@ -174,6 +198,22 @@ struct ChatListView: View {
                     .contentTransition(.numericText())
             }
             Spacer(minLength: 6)
+            ZStack(alignment: .topTrailing) {
+                GlassIconButton(systemName: "bell.fill", size: 42) {
+                    Haptics.light()
+                    activeSheet = .notifications
+                }
+                .accessibilityLabel("Уведомления")
+                if !model.notices.isEmpty {
+                    Text(model.notices.count > 9 ? "9+" : "\(model.notices.count)")
+                        .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4.5).padding(.vertical, 1.5)
+                        .background(Capsule().fill(Sandi.danger))
+                        .offset(x: 5, y: -5)
+                        .allowsHitTesting(false)
+                }
+            }
             plusMenu
             GlassIconButton(systemName: showSearch ? "xmark" : "magnifyingglass", size: 42) {
                 withAnimation(Motion.tab) {
@@ -317,7 +357,7 @@ struct ChatRow: View {
 private enum ListSheet: Identifiable {
     case settings
     case profile(PeerTarget)
-    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile, stories, calls, channelSearch, botStudio
+    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile, stories, storiesFor(String), addStory, calls, channelSearch, botStudio
 
     var id: String {
         switch self {
@@ -332,6 +372,8 @@ private enum ListSheet: Identifiable {
         case .blocked: return "blocked"
         case .editProfile: return "editProfile"
         case .stories: return "stories"
+        case .storiesFor(let n): return "storiesFor:" + n
+        case .addStory: return "addStory"
         case .calls: return "calls"
         case .channelSearch: return "channelSearch"
         case .botStudio: return "botStudio"

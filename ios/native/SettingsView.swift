@@ -4,6 +4,7 @@ import UIKit
 // MARK: - Настройки (нативные; веб — только для ещё не портированных функций)
 
 struct SettingsView: View {
+    var asTab: Bool = false
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,22 +38,20 @@ struct SettingsView: View {
                     profileCard
                         .settingsReveal(appeared, index: 0, reduceMotion: reduceMotion)
 
-                    section("Общение", subtitle: "Контакты, новые чаты, ИИ и уведомления") {
-                        SettingsActionRow(icon: "person.2.fill", title: "Контакты (кто онлайн)", subtitle: "Люди из ваших чатов и их статус", tint: Sandi.success) { openRoot(.contacts) }
+                    section("Аккаунт", subtitle: "Профиль, подарки и безопасность") {
+                        SettingsActionRow(icon: "person.crop.circle", title: "Редактировать профиль", subtitle: "Аватар, @username, пароль, витрина", tint: Sandi.accent3) { openRoot(.editProfile) }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "person.badge.plus", title: "Новый чат", subtitle: "Поиск людей по @username", tint: Sandi.accent3) { openRoot(.newChat) }
+                        SettingsActionRow(icon: "person.fill", title: "Мой профиль", subtitle: "Витрина, коллекция и статистика", tint: Sandi.accent2) {
+                            Haptics.selection()
+                            withAnimation(Motion.tab) { model.tab = .profile }
+                        }
                         SettingsRowDivider()
-                        SettingsActionRow(icon: "person.3.fill", title: "Новая группа", subtitle: "Название и участники", tint: Sandi.accent) { openRoot(.createGroup) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "megaphone.fill", title: "Новый канал", subtitle: "Публичный или приватный", tint: Sandi.accent2) { openRoot(.createChannel) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "sparkles", title: "ИИ-помощник", subtitle: "Ответит по вашей переписке", tint: Sandi.accent2) { openRoot(.ai) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "bell.fill", title: "Уведомления", subtitle: model.notices.isEmpty ? "Пока пусто" : "\(model.notices.count) новых", tint: Sandi.gold, badge: model.notices.isEmpty ? nil : "\(model.notices.count)") { openRoot(.notifications) }
+                        SettingsActionRow(icon: "gift.fill", title: "Мои подарки", subtitle: "Коллекция, фон и стиль", tint: Sandi.gold) {
+                            Haptics.selection()
+                            withAnimation(Motion.tab) { model.tab = .gifts }
+                        }
                         SettingsRowDivider()
                         SettingsActionRow(icon: "hand.raised.fill", title: "Заблокированные", subtitle: "Кого вы заблокировали", tint: Sandi.danger) { openRoot(.blocked) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "person.crop.circle", title: "Редактировать профиль", subtitle: "Аватар, @username, пароль, витрина", tint: Sandi.accent3) { openRoot(.editProfile) }
                     }
 
                     section("Внешний вид и уведомления", subtitle: "Нативные настройки приложения") {
@@ -61,20 +60,16 @@ struct SettingsView: View {
                         SettingsToggleRow(icon: "speaker.wave.2.fill", title: "Звук новых сообщений", subtitle: "Короткий сигнал при входящем", tint: Sandi.accent, isOn: $notifySound)
                         SettingsRowDivider()
                         SettingsToggleRow(icon: "iphone.radiowaves.left.and.right", title: "Вибрация", subtitle: "Лёгкая отдача при входящем", tint: Sandi.accent2, isOn: $notifyHaptics)
+                        SettingsRowDivider()
+                        SettingsActionRow(icon: "bell.badge.fill", title: "Проверить уведомление", subtitle: "Звук, вибрация и запись в списке", tint: Sandi.gold) {
+                            Haptics.light()
+                            model.testNotification()
+                            model.rootModal = .notifications
+                        }
                     }
 
                     promoCard
                         .settingsReveal(appeared, index: 1, reduceMotion: reduceMotion)
-
-                    section("Сервисы", subtitle: "Звонки, истории, каналы и боты — всё нативно") {
-                        SettingsActionRow(icon: "phone.fill", title: "Звонки", subtitle: "Журнал аудио- и видеозвонков", tint: Sandi.success) { openRoot(.calls) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "play.circle.fill", title: "Истории", subtitle: "Смотреть и добавлять истории", tint: Sandi.accent2) { openRoot(.stories) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "magnifyingglass", title: "Найти канал", subtitle: "Поиск и вступление в публичные каналы", tint: Sandi.accent3) { openRoot(.channelSearch) }
-                        SettingsRowDivider()
-                        SettingsActionRow(icon: "slider.horizontal.3", title: "Редактор ботов", subtitle: "Создание и настройка ИИ-ботов", tint: Sandi.accent) { openRoot(.botStudio) }
-                    }
 
                     section("О приложении", subtitle: "Sandi для iPhone") {
                         HStack(spacing: 12) {
@@ -135,8 +130,12 @@ struct SettingsView: View {
         .confirmationDialog("Выйти из аккаунта?", isPresented: $showLogout, titleVisibility: .visible) {
             Button("Выйти", role: .destructive) {
                 Haptics.medium()
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { model.logout() }
+                if asTab {
+                    model.logout()
+                } else {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { model.logout() }
+                }
             }
             Button("Отмена", role: .cancel) {}
         } message: {
@@ -154,8 +153,10 @@ struct SettingsView: View {
                 Text("Sandi \(SandiConfig.appVersion) · всё нативно").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.faint)
             }
             Spacer(minLength: 6)
-            SoftButton(title: "Готово", systemImage: "checkmark", tint: Sandi.text) { dismiss() }
-                .frame(width: 118)
+            if !asTab {
+                SoftButton(title: "Готово", systemImage: "checkmark", tint: Sandi.text) { dismiss() }
+                    .frame(width: 118)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 4)
@@ -273,6 +274,10 @@ struct SettingsView: View {
 
     private func openRoot(_ modal: RootModal) {
         Haptics.light()
+        if asTab {
+            model.rootModal = modal
+            return
+        }
         dismiss()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             model.rootModal = modal

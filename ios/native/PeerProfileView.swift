@@ -63,6 +63,7 @@ struct PeerProfileView: View {
     @State private var showLeaveConfirm = false
     @State private var showEditProfile = false
     @State private var showChannelComposer = false
+    @State private var showcaseSelection: ShowcaseSelection?
 
     // MARK: - Производные значения
 
@@ -174,8 +175,16 @@ struct PeerProfileView: View {
 
     private var userBadge: (text: String, icon: String, tint: Color)? {
         if isBot { return ("бот", "cpu.fill", Sandi.accent3) }
-        if isSelf { return ("вы", "person.fill", Sandi.accent2) }
+        if isSelf {
+            if model.infinite || model.isCreator(targetUsername) {
+                return ("Создатель · Администратор", "checkmark.seal.fill", Sandi.gold)
+            }
+            return ("вы", "person.fill", Sandi.accent2)
+        }
         if blocked { return ("заблокирован", "hand.raised.fill", Sandi.danger) }
+        if let role = model.roleLabel(for: targetUsername) {
+            return (role, "checkmark.seal.fill", Sandi.gold)
+        }
         return nil
     }
 
@@ -214,7 +223,7 @@ struct PeerProfileView: View {
     private var channelBadge: (text: String, icon: String, tint: Color) {
         switch peerTrim(channelInfo?.role).lowercased() {
         case "owner":
-            return ("владелец", "crown.fill", Sandi.gold)
+            return ("владелец", "checkmark.seal.fill", Sandi.gold)
         case "admin":
             return ("админ", "shield.fill", Sandi.accent3)
         case "sub":
@@ -255,7 +264,7 @@ struct PeerProfileView: View {
 
     private var groupBadge: (text: String, icon: String, tint: Color) {
         if peerSameName(groupOwner, myUsername) {
-            return ("владелец", "crown.fill", Sandi.gold)
+            return ("владелец", "checkmark.seal.fill", Sandi.gold)
         }
         return ("группа", "person.2.fill", Sandi.accent2)
     }
@@ -312,6 +321,10 @@ struct PeerProfileView: View {
         }
         .sheet(isPresented: $showChannelComposer) {
             channelComposerSheet
+        }
+        .sheet(item: $showcaseSelection) { sel in
+            ShowcaseMenu(entries: peerShowcaseEntries, initialIndex: sel.index, ownerName: resolvedUserTitle)
+                .environmentObject(model)
         }
     }
 
@@ -689,7 +702,7 @@ struct PeerProfileView: View {
                     channelPinnedSection
                 }
                 if !channelOwner.isEmpty {
-                    PeerInfoRow(icon: "crown.fill", title: "@" + channelOwner, subtitle: "Владелец канала", tint: Sandi.gold)
+                    PeerInfoRow(icon: "checkmark.seal.fill", title: "@" + channelOwner, subtitle: "Владелец канала", tint: Sandi.gold)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -815,7 +828,7 @@ struct PeerProfileView: View {
                 groupActions
                 if !groupOwner.isEmpty {
                     PeerInfoRow(
-                        icon: "crown.fill",
+                        icon: "checkmark.seal.fill",
                         title: "@" + groupOwner,
                         subtitle: peerSameName(groupOwner, myUsername) ? "Создатель группы · это вы" : "Создатель группы",
                         tint: Sandi.gold
@@ -1464,6 +1477,7 @@ private struct PeerGiftsStrip: View {
     let ids: [String]
     let emojis: String
     let catalog: [GiftDef]
+    var onTap: (Int) -> Void = { _ in }
 
     private var shownIds: [String] { Array(ids.prefix(5)) }
     private var emojiChars: [Character] { Array(emojis) }
@@ -1483,6 +1497,9 @@ private struct PeerGiftsStrip: View {
                     let rarityColor = Sandi.rarityColor(def?.rarity ?? "")
                     let giftTitle = def.map { $0.title.isEmpty ? "Подарок" : $0.title } ?? emoji
 
+                    Button {
+                        onTap(pair.offset)
+                    } label: {
                     VStack(spacing: 6) {
                         ZStack {
                             Circle()
@@ -1519,6 +1536,8 @@ private struct PeerGiftsStrip: View {
                     .padding(.horizontal, 7)
                     .sandiGlassCard(radius: 20)
                     .accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(PressScaleStyle(scale: 0.96))
                 }
             }
             .padding(.horizontal, 2)
@@ -1583,7 +1602,7 @@ private struct PeerMembersList: View {
                         memberTag("вы", icon: nil, tint: Sandi.accent2)
                     }
                     if peerSameName(member.username, owner) {
-                        memberTag("создатель", icon: "crown.fill", tint: Sandi.gold)
+                        memberTag("создатель", icon: "checkmark.seal.fill", tint: Sandi.gold)
                     }
                 }
                 Text(member.online == true ? "в сети" : "не в сети")

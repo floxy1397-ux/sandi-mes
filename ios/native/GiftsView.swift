@@ -1270,7 +1270,8 @@ struct GiftDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await prepare() }
         .sheet(isPresented: $show3D) {
-            Gift3DView(giftId: giftId).environmentObject(model)
+            Gift3DView(giftId: giftId, initialSkin: skinId, initialBackdrop: backdropId)
+                .environmentObject(model)
         }
         .sheet(isPresented: $pickerPresented) {
             RecipientPickerSheet(
@@ -1379,7 +1380,7 @@ struct GiftDetailView: View {
     private func content(for gift: GiftDef) -> some View {
         ScrollView {
             VStack(spacing: 14) {
-                GiftHeroCard(gift: gift)
+                GiftHeroCard(gift: gift, skinId: skinId, backdropId: backdropId)
                     .padding(.horizontal, 18)
                 Button {
                     Haptics.medium()
@@ -1773,10 +1774,27 @@ struct GiftDetailView: View {
 
 private struct GiftHeroCard: View {
     let gift: GiftDef
+    var skinId: String = "classic"
+    var backdropId: String = "classic"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var breathe = false
 
     private var rarityColor: Color { Sandi.rarityColor(gift.rarity) }
+    private var skinSpec: GiftSkinSpec { GiftSkinEngine.skin(skinId) }
+    private var backdropSpec: GiftBackdropSpec { GiftSkinEngine.backdrop(backdropId) }
+
+    /// Свечение карточки: фон → скин → редкость (когда классика и там, и там).
+    private var glowColor: Color {
+        if backdropSpec.id != "classic" { return Color(uiColor: GiftSkinEngine.backdropGlowColor(backdropSpec.id)) }
+        if skinSpec.id != "classic" { return Color(uiColor: GiftSkinEngine.skinGlowColor(skinSpec.id)) }
+        return rarityColor
+    }
+
+    /// Цвет канта/обводки: tint выбранного скина (или редкость для классики).
+    private var edgeColor: Color {
+        if skinSpec.id == "classic" { return rarityColor }
+        return Color(uiColor: GiftSkinEngine.uiColor(hex: skinSpec.tint, fallback: GiftSkinEngine.uiColor(hex: skinSpec.to)))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1784,13 +1802,36 @@ private struct GiftHeroCard: View {
             info
         }
         .background {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: "151B38"), Color(hex: "0B0F22")], startPoint: .top, endPoint: .bottom))
+            ZStack {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: "151B38"), Color(hex: "0B0F22")], startPoint: .top, endPoint: .bottom))
+                GiftSkinBackdropView(backdropId: backdropId)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(0.94)
+                LinearGradient(
+                    stops: [
+                        .init(color: Color(hex: "0B0F22").opacity(0.0), location: 0.0),
+                        .init(color: Color(hex: "0B0F22").opacity(0.10), location: 0.36),
+                        .init(color: Color(hex: "0B0F22").opacity(0.88), location: 0.56),
+                        .init(color: Color(hex: "0B0F22").opacity(1.0), location: 0.72),
+                        .init(color: Color(hex: "0B0F22").opacity(1.0), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .strokeBorder(rarityColor.opacity(0.32), lineWidth: 1)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [edgeColor.opacity(0.58), glowColor.opacity(0.24), edgeColor.opacity(0.34)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
         }
         .sandiShadow(1.0)
     }
@@ -1798,27 +1839,34 @@ private struct GiftHeroCard: View {
     private var art: some View {
         ZStack {
             RadialGradient(
-                colors: [rarityColor.opacity(0.58), rarityColor.opacity(0.16), Color.clear],
+                colors: [glowColor.opacity(0.58), glowColor.opacity(0.16), Color.clear],
                 center: .center,
                 startRadius: 6,
                 endRadius: 210
             )
             Circle()
-                .fill(rarityColor.opacity(0.42))
+                .fill(glowColor.opacity(0.42))
                 .frame(width: 190, height: 190)
                 .blur(radius: 54)
                 .scaleEffect(breathe ? 1.16 : 0.86)
                 .offset(y: breathe ? -12 : 14)
             Circle()
-                .strokeBorder(rarityColor.opacity(0.24), lineWidth: 1)
+                .strokeBorder(glowColor.opacity(0.24), lineWidth: 1)
                 .frame(width: 226, height: 226)
                 .scaleEffect(breathe ? 1.05 : 0.95)
                 .opacity(breathe ? 0.9 : 0.55)
             sparkles
-            GiftImage(id: gift.model, size: 236)
-                .scaleEffect(breathe ? 1.035 : 0.975)
-                .offset(y: breathe ? -5 : 5)
-                .shadow(color: rarityColor.opacity(0.62), radius: 28, x: 0, y: 12)
+            GiftSkinArt(
+                giftId: gift.id,
+                model: gift.model,
+                skinId: skinId,
+                backdropId: backdropId,
+                size: 236,
+                showBackdrop: false
+            )
+            .scaleEffect(breathe ? 1.035 : 0.975)
+            .offset(y: breathe ? -5 : 5)
+            .shadow(color: glowColor.opacity(0.62), radius: 28, x: 0, y: 12)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 300)
@@ -1844,7 +1892,7 @@ private struct GiftHeroCard: View {
         Circle()
             .fill(Color.white)
             .frame(width: size, height: size)
-            .shadow(color: rarityColor, radius: 6)
+            .shadow(color: glowColor, radius: 6)
             .opacity(breathe ? baseOpacity : baseOpacity * 0.35)
             .offset(x: x, y: y)
     }

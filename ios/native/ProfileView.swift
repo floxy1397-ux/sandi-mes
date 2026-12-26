@@ -13,8 +13,8 @@ struct ProfileView: View {
     @State private var refreshing = false
     @State private var glow = false
     @State private var showLogoutConfirm = false
-    @State private var showSettings = false
     @State private var showEditProfile = false
+    @State private var showcaseSelection: ShowcaseSelection?
     @State private var showDeleteConfirm = false
     @State private var deleteWord = ""
     @State private var deleteBusy = false
@@ -58,12 +58,12 @@ struct ProfileView: View {
         model.displayGiftIds.prefix(3).map { id in
             if let item = model.myGifts.first(where: { $0.gift == id || $0.model == id }) {
                 let imageId = !item.gift.isEmpty ? item.gift : (!item.model.isEmpty ? item.model : id)
-                return ProfileShowcaseItem(id: id, imageId: imageId, title: item.title, emoji: item.emoji, rarity: item.rarity)
+                return ProfileShowcaseItem(id: id, imageId: imageId, title: item.title, emoji: item.emoji, rarity: item.rarity, skinId: item.skin, backdropId: item.backdrop, modelId: item.model.isEmpty ? id : item.model, num: item.num)
             }
             if let def = model.gifts.first(where: { $0.id == id }) {
-                return ProfileShowcaseItem(id: id, imageId: def.id, title: def.title, emoji: def.emoji, rarity: def.rarity)
+                return ProfileShowcaseItem(id: id, imageId: def.id, title: def.title, emoji: def.emoji, rarity: def.rarity, skinId: "classic", backdropId: "classic", modelId: def.model.isEmpty ? def.id : def.model, num: nil)
             }
-            return ProfileShowcaseItem(id: id, imageId: id, title: "Подарок", emoji: "🎁", rarity: "")
+            return ProfileShowcaseItem(id: id, imageId: id, title: "Подарок", emoji: "🎁", rarity: "", skinId: "classic", backdropId: "classic", modelId: id, num: nil)
         }
     }
 
@@ -115,11 +115,14 @@ struct ProfileView: View {
         } message: {
             Text("Вы сможете снова войти с тем же email. Переписка, подарки и боты останутся на сервере.")
         }
-        .sheet(isPresented: $showSettings) {
-            SettingsView().environmentObject(model)
-        }
         .sheet(isPresented: $showEditProfile) {
             EditProfileView().environmentObject(model)
+        }
+        .sheet(item: $showcaseSelection) { sel in
+            ShowcaseMenu(entries: showcaseEntries, initialIndex: sel.index, ownerName: username, onOpenGift: { giftId in
+                model.push(.gift(giftId))
+            })
+            .environmentObject(model)
         }
         .alert("Удалить аккаунт?", isPresented: $showDeleteConfirm) {
             TextField("Введите УДАЛИТЬ", text: $deleteWord)
@@ -146,13 +149,15 @@ struct ProfileView: View {
                 Text("Профиль")
                     .font(.system(size: 30, weight: .heavy, design: .rounded))
                     .foregroundStyle(Sandi.text)
-                Text(model.infinite ? "Владыка мира" : "Аккаунт и настройки")
+                Text(model.infinite ? "Создатель · Администратор" : "Аккаунт и настройки")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(model.infinite ? Sandi.gold : Sandi.faint)
             }
             Spacer(minLength: 6)
             GlassIconButton(systemName: "gearshape.fill", size: 42) {
-                showSettings = true
+                Haptics.light()
+                model.popToRoot()
+                withAnimation(Motion.tab) { model.tab = .settings }
             }
             .accessibilityLabel("Настройки")
             refreshButton
@@ -258,15 +263,6 @@ struct ProfileView: View {
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8))
 
-            if model.infinite {
-                Text("👑")
-                    .font(.system(size: 20))
-                    .padding(5)
-                    .background(Circle().fill(Sandi.bg.opacity(0.78)))
-                    .overlay(Circle().strokeBorder(Sandi.gold.opacity(0.55), lineWidth: 0.9))
-                    .offset(x: 34, y: -34)
-                    .accessibilityHidden(true)
-            }
         }
         .frame(width: 124, height: 124)
         .accessibilityElement(children: .ignore)
@@ -275,11 +271,20 @@ struct ProfileView: View {
 
     private var nameBlock: some View {
         VStack(spacing: 4) {
-            Text(displayName)
-                .font(.system(size: 24, weight: .heavy, design: .rounded))
-                .foregroundStyle(Sandi.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            HStack(spacing: 6) {
+                Text(displayName)
+                    .font(.system(size: 24, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Sandi.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if model.infinite || model.isCreator(model.me?.username) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(Sandi.gold)
+                        .shadow(color: Sandi.gold.opacity(0.55), radius: 8, x: 0, y: 2)
+                        .accessibilityLabel("Создатель · Администратор")
+                }
+            }
 
             if let handle {
                 Text(handle)
@@ -300,8 +305,10 @@ struct ProfileView: View {
 
     private var infiniteBadge: some View {
         HStack(spacing: 6) {
-            Text("👑").font(.system(size: 13))
-            Text("Владыка мира")
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Sandi.gold)
+            Text("Создатель · Администратор")
                 .font(.system(size: 12.5, weight: .heavy, design: .rounded))
         }
         .foregroundStyle(Sandi.gold)
@@ -364,13 +371,32 @@ struct ProfileView: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(
                 title: "Подарки у ника",
-                subtitle: model.displayGiftIds.isEmpty ? "Витрина рядом с вашим именем" : "Ваша витрина · до трёх подарков"
+                subtitle: model.displayGiftIds.isEmpty ? "Витрина рядом с вашим именем" : "Нажмите на подарок — откроется витрина"
             )
             if showcaseItems.isEmpty {
                 emptyShowcase
             } else {
-                ProfileGiftsStrip(items: showcaseItems)
+                ProfileGiftsStrip(items: showcaseItems) { idx in
+                    Haptics.light()
+                    showcaseSelection = ShowcaseSelection(index: idx)
+                }
             }
+        }
+    }
+
+    private var showcaseEntries: [ShowcaseEntry] {
+        showcaseItems.enumerated().map { idx, item in
+            ShowcaseEntry(
+                id: "\(item.id)#\(idx)",
+                giftId: item.id,
+                modelId: item.modelId,
+                title: item.title,
+                emoji: item.emoji,
+                rarity: item.rarity,
+                skinId: item.skinId.isEmpty ? "classic" : item.skinId,
+                backdropId: item.backdropId.isEmpty ? "classic" : item.backdropId,
+                num: item.num
+            )
         }
     }
 
@@ -437,10 +463,12 @@ struct ProfileView: View {
             ProfileActionRow(
                 icon: "gearshape.fill",
                 title: "Настройки и все функции",
-                subtitle: "Снег, промокод, звонки, истории, ИИ, боты",
+                subtitle: "Снег, промокод, звук, оформление",
                 tint: Sandi.accent3
             ) {
-                showSettings = true
+                Haptics.selection()
+                model.popToRoot()
+                withAnimation(Motion.tab) { model.tab = .settings }
             }
             ProfileRowDivider()
             ProfileActionRow(
@@ -686,16 +714,26 @@ private struct ProfileShowcaseItem {
     let title: String
     let emoji: String
     let rarity: String
+    let skinId: String
+    let backdropId: String
+    let modelId: String
+    let num: Int?
 }
 
 private struct ProfileGiftsStrip: View {
     let items: [ProfileShowcaseItem]
+    var onTap: (Int) -> Void = { _ in }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(Array(items.enumerated()), id: \.offset) { pair in
-                    ProfileShowcaseCard(item: pair.element)
+                    Button {
+                        onTap(pair.offset)
+                    } label: {
+                        ProfileShowcaseCard(item: pair.element)
+                    }
+                    .buttonStyle(PressScaleStyle(scale: 0.96))
                 }
             }
             .padding(.horizontal, 1)
@@ -719,7 +757,7 @@ private struct ProfileShowcaseCard: View {
                     .fill(rarityColor.opacity(0.30))
                     .frame(width: 70, height: 70)
                     .blur(radius: 16)
-                GiftImage(id: item.imageId, size: 68)
+                GiftSkinArt(giftId: item.id, model: item.modelId, skinId: item.skinId, backdropId: item.backdropId, size: 68, showBackdrop: false)
             }
             .frame(width: 76, height: 76)
 
@@ -742,7 +780,15 @@ private struct ProfileShowcaseCard: View {
         .padding(.vertical, 12)
         .padding(.horizontal, 8)
         .sandiGlassCard(radius: 22)
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "hand.tap.fill")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Sandi.faint)
+                .padding(8)
+                .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Открыть витрину подарков")
     }
 }
 

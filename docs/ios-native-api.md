@@ -139,7 +139,7 @@ GET /channels  → ChannelItem[] (каналы, на которые я подп�
 ```json
 [{
   "username":"iosqa",
-  "lastText":"💗|Сердечко|10|heart|3|classic|heart|Обычный|Классика|classic|Классика",
+  "lastText":"💗|Сердце|10|heart|3|classic|heart|Обычный|Классика|classic|Классика",
   "lastKind":"gift",
   "lastAt":"2026-12-26T12:23:10.6091368Z",
   "unread":0,
@@ -416,8 +416,8 @@ wss://entail-corned-sympathy.ngrok-free.dev/hub?access_token=<token>
  "infinite":false,
  "commission":20,
  "gifts":[
-  {"id":"heart","emoji":"💗","title":"Сердечко","price":10,"rarity":"Обычный","colorFrom":"#6B7280","colorTo":"#9CA3AF","model":"heart","supply":5000,"issued":2,"left":4998},
-  {"id":"cake","emoji":"🍰","title":"Тортик","price":70,"rarity":"Редкий","colorFrom":"#2563EB","colorTo":"#38BDF8","model":"cake","supply":2000,"issued":0,"left":2000},
+  {"id":"heart","emoji":"💗","title":"Сердце","price":10,"rarity":"Обычный","colorFrom":"#6B7280","colorTo":"#9CA3AF","model":"heart","supply":5000,"issued":2,"left":4998},
+  {"id":"cake","emoji":"🍰","title":"Торт","price":70,"rarity":"Редкий","colorFrom":"#2563EB","colorTo":"#38BDF8","model":"cake","supply":2000,"issued":0,"left":2000},
   {"id":"legend","emoji":"🌠","title":"Легенда Sandi","price":100000,"rarity":"Мифический","colorFrom":"#4A00E0","colorTo":"#FFD400","model":"legend","supply":100,"issued":23,"left":77}
  ],
  "backdrops":[
@@ -507,7 +507,7 @@ sellPrice = round(value * (100 - commission) / 100)                   // AwayFro
 {
  "commission":20,
  "items":[
-  {"id":62,"gift":"cake","emoji":"🍰","title":"Тортик","price":70,"sellPrice":68,"num":1,"backdrop":"ocean","backdropName":"Океан","backdropRarity":"Редкий","backdropFrom":"#0EA5E9","backdropTo":"#1D4ED8","value":85,"model":"cake","rarity":"Редкий","colorFrom":"#2563EB","colorTo":"#38BDF8","createdAt":"2026-12-26T12:23:10.6366940Z","from":"iosqa","pinned":false,"skin":"neon","skinName":"Неон"},
+  {"id":62,"gift":"cake","emoji":"🍰","title":"Торт","price":70,"sellPrice":68,"num":1,"backdrop":"ocean","backdropName":"Океан","backdropRarity":"Редкий","backdropFrom":"#0EA5E9","backdropTo":"#1D4ED8","value":85,"model":"cake","rarity":"Редкий","colorFrom":"#2563EB","colorTo":"#38BDF8","createdAt":"2026-12-26T12:23:10.6366940Z","from":"iosqa","pinned":false,"skin":"neon","skinName":"Неон"},
   {"id":57,"gift":"fork","emoji":"🍴","title":"Вилка","price":6,"sellPrice":6,"num":1,"backdrop":"sunset","backdropName":"Закат","backdropRarity":"Редкий","backdropFrom":"#F59E0B","backdropTo":"#7C3AED","value":7,"model":"fork","rarity":"Обычный","colorFrom":"#6B7280","colorTo":"#9CA3AF","createdAt":"2026-12-26T12:23:10.2181210Z","from":"iosqa","pinned":false,"skin":"gold","skinName":"Золото"},
   {"id":56,"gift":"carnation","emoji":"🌺","title":"Гвоздика","price":5,"sellPrice":5,"num":1,"backdrop":"ocean","backdropName":"Океан","backdropRarity":"Редкий","backdropFrom":"#0EA5E9","backdropTo":"#1D4ED8","value":6,"model":"carnation","rarity":"Обычный","colorFrom":"#6B7280","colorTo":"#9CA3AF","createdAt":"2026-12-26T12:23:10.1503327Z","from":"iosqa","pinned":false,"skin":"classic","skinName":"Классика"}
  ],

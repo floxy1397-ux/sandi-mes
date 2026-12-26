@@ -155,6 +155,10 @@ struct ShellView: View {
         switch model.tab {
         case .chats:
             ChatListView(zoomNS: zoomNS)
+        case .settings:
+            SettingsView(asTab: true).environmentObject(model)
+        case .calls:
+            CallsHistoryView(isTab: true).environmentObject(model)
         case .gifts:
             GiftsView()
         case .bots:
@@ -186,9 +190,8 @@ private struct TabItem: Identifiable {
 
 private let tabItems: [TabItem] = [
     TabItem(id: .chats, icon: "bubble.left.and.bubble.right.fill", title: "Чаты"),
-    TabItem(id: .gifts, icon: "gift.fill", title: "Подарки"),
-    TabItem(id: .bots, icon: "cpu", title: "Боты"),
-    TabItem(id: .profile, icon: "person.fill", title: "Профиль")
+    TabItem(id: .settings, icon: "gearshape.fill", title: "Настройки"),
+    TabItem(id: .calls, icon: "phone.fill", title: "Звонки")
 ]
 
 struct GlassTabBar: View {

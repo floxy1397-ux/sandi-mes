@@ -153,9 +153,12 @@ function showFallback(reason) {
   const emoji = el(".gview-fb-emoji");
   if (img) {
     // если PNG модели есть — показываем её вместо эмодзи; если нет — остаётся эмодзи
-    img.addEventListener("load", () => { img.style.display = "block"; if (emoji) emoji.style.display = "none"; }, { once: true });
+    const reveal = () => { if (img.naturalWidth > 0) { img.style.display = "block"; if (emoji) emoji.style.display = "none"; } };
+    img.addEventListener("load", reveal, { once: true });
     img.addEventListener("error", () => { img.style.display = "none"; if (emoji) emoji.style.display = ""; }, { once: true });
     if (!img.getAttribute("src") || /gifts\/\.png$/.test(img.getAttribute("src"))) img.style.display = "none";
+    // картинка могла уже загрузиться (base/скин из кэша GiftSkin) до показа фолбэка — тогда load не придёт
+    if (img.complete) reveal();
   }
   if (reason) console.warn("[gifts-viewer] 3D fallback:", reason);
 }

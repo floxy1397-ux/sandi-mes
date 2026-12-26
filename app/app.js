@@ -1895,7 +1895,7 @@ function giftsCatalogHtml() {
       return `<h4 class="ggroup" data-r="${esc(r)}"><i class="gdot" style="--c1:${ri.from || "#888"};--c2:${ri.to || "#aaa"}"></i><span>${esc(r)}</span><em>${groups.get(r).length}</em><span class="gline"></span></h4>
         <div class="ggrid ggrid--catalog">${groups.get(r).map(g => GiftsUI.catalogCardHtml(g)).join("")}</div>`;
     }).join("")}
-    <p class="gfoot-note">Тап по карточке — выбрать фон и стиль и подарить · кнопка «3D» — рассмотреть модель и ценности всех фонов. У каждого экземпляра свой номер, фон и стиль; тираж ограничен.</p>
+    <p class="gfoot-note">Тап по карточке — выбрать фон и стиль и подарить · кнопка «3D» — рассмотреть модель, примерить все 14 стилей и посмотреть ценности всех фонов. У каждого экземпляра свой номер, фон и стиль; тираж ограничен.</p>
   </div>`;
 }
 
@@ -2454,7 +2454,7 @@ function giftDressHtml(st) {
       <div class="gd-grid gd-grid--bd">${bdOpts}</div>
     </div>
     <div class="gd-sec">
-      <div class="gd-sec-head"><b>Стиль</b><em>скин меняет 3D-вид и ценность</em></div>
+      <div class="gd-sec-head"><b>Стиль</b><em>скин меняет вид (2D и 3D) и ценность</em></div>
       <div class="gd-grid gd-grid--sk">${skOpts}</div>
     </div>
     <div class="gd-sum">

@@ -58,6 +58,15 @@
       ],
       "versions": [
         {
+          "version": "2.9.0",
+          "buildVersion": "14",
+          "date": "2026-12-26",
+          "localizedDescription": "Новая нижняя панель: Чаты · Настройки · Звонки. Истории и ИИ-помощник — над списком чатов (истории скрываются при прокрутке). Настройки очищены от пунктов общения — они теперь в окне чатов. Убраны корона и «Владыка мира»: золотая галочка и «Создатель · Администратор» (у команды — «Администратор»). Нажатие на закреплённые подарки «у ника» открывает меню как в Telegram. Все 208 подарков — с базовыми названиями; 14 скинов переделывают каждый подарок. Кнопка «Проверить уведомление» в настройках и колокольчик в чатах. Плюс всё из 2.8.0: нативные звонки, кружки, истории, боты, каналы, 3D и набор голосом.",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.0-ios/Sandi.ipa",
+          "size": 48374617,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.8.0",
           "buildVersion": "13",
           "date": "2026-12-26",
@@ -101,15 +110,6 @@
           "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.6.0-ios/Sandi.ipa",
           "size": 45372399,
           "minOSVersion": "18.0"
-        },
-        {
-          "version": "2.1.6",
-          "buildVersion": "8",
-          "date": "2026-12-06",
-          "localizedDescription": "Первая версия Sandi для iPhone и iPad: веб-оболочка, которая загружает актуальную версию Sandi с сервера (2.5.1).",
-          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.5.1/Sandi.ipa",
-          "size": 158514,
-          "minOSVersion": "14.0"
         }
       ],
       "appPermissions": {
@@ -123,6 +123,16 @@
     }
   ],
   "news": [
+    {
+      "title": "Sandi 2.9.0 для iPhone — новые вкладки, галочка «Создатель · Администратор», меню подарков и скины",
+      "identifier": "sandi-ios-2-9-0",
+      "caption": "Нижняя панель «Чаты · Настройки · Звонки», истории и ИИ над чатами, чистые настройки, золотая галочка вместо короны, меню закреплённых подарков как в Telegram, базовые названия подарков и скины для каждого подарка.",
+      "date": "2026-12-26",
+      "tintColor": "#5B6CFF",
+      "notify": true,
+      "url": "https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.9.0-ios",
+      "appID": "app.sandi.messenger"
+    },
     {
       "title": "Sandi 2.8.0 для iPhone — полностью без веб-режима",
       "identifier": "sandi-ios-2-8-0",

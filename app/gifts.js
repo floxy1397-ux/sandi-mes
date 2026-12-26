@@ -431,7 +431,7 @@
   var viewerLoaded = null; // сам модуль
   function loadViewer() {
     if (viewerMod) return viewerMod;
-    viewerMod = import("./gifts-viewer.js?v=34").then(function (m) {
+    viewerMod = import("./gifts-viewer.js?v=35").then(function (m) {
       viewerLoaded = m;
       return m;
     }).catch(function (e) {

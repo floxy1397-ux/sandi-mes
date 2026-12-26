@@ -233,7 +233,7 @@ footer .links{margin:0}
 <main class="wrap">
   <div class="hero">
     <div class="reveal">
-      <a class="pill" href="#news"><span>iPhone 2.8.0</span> Полностью без веб-режима: звонки, кружки, истории, боты, каналы, 3D →</a>
+      <a class="pill" href="#news"><span>iPhone 2.9.0</span> Новая панель, истории и ИИ над чатами, золотая галочка, меню подарков и скины →</a>
       <h1>Sandi — мессенджер, который <em>сделан с нуля</em></h1>
       <p class="lead">Sandi (Санди) — мессенджер: чаты, группы, каналы, голосовые, кружки, звонки и 3D-подарки как в Telegram (208 своих моделей, скины, ценность фонов, номера и редкость) в одном красивом окне. Скачать мессенджер Sandi можно бесплатно и без рекламы.</p>
       <div class="cta">
@@ -243,15 +243,15 @@ footer .links{margin:0}
         </a>
         <a class="btn big apk" href="#">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22A11.4 11.4 0 0 0 12 8.1c-1.77 0-3.43.38-4.92 1.04L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
-          Скачать для Android <span class="soon">скоро</span>
+          Скачать для Android
         </a>
         <a class="btn big web" href="app/" target="_blank" rel="noopener">
           Веб-версия
         </a>
-        <a class="btn big ios" href="#">Скачать для iPhone (2.8.0)</a>
+        <a class="btn big ios" href="#">Скачать для iPhone (2.9.0)</a>
       </div>
       <p class="note" style="margin:12px 0 0;font-size:14px"><a href="stores.html">Ещё способы установки: Winget, AltStore/SideStore для iPhone, APK, IPA, RuStore и AppGallery →</a></p>
-      <div class="req"><span>Windows 10 и 11</span><span>64-бит</span><span class="size">79 МБ</span><span>Без установки</span></div>
+      <div class="req"><span>Windows 10 и 11</span><span>64-бит</span><span class="size">115 МБ</span><span>Установщик или портативный</span></div>
     </div>
     <div class="shot reveal">
       <img src="img/main.png" alt="Главный экран Sandi: список чатов и переписка" width="1500" height="968">
@@ -384,7 +384,76 @@ footer .links{margin:0}
   </section>
 
   <!-- что нового -->
-  <section id="news">
+  <!-- помощь с установкой -->
+    <section id="help" class="center">
+      <style>
+        #help .help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-top:22px;text-align:left}
+        #help .help-card{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:18px 18px 16px}
+        #help .help-card h3{margin:0 0 10px;font-size:19px}
+        #help .help-card ol{margin:0 0 12px;padding-left:20px;line-height:1.6;font-size:14px;color:var(--muted,#aab3d6)}
+        #help .help-card li{margin-bottom:7px}
+        #help .help-card code{background:rgba(255,255,255,.08);padding:2px 6px;border-radius:6px;font-size:12.5px;word-break:break-all}
+        #help .help-note{font-size:12.5px;line-height:1.55;color:var(--muted,#aab3d6);margin:10px 0 0}
+        #help .help-card .cta{margin:12px 0 0}
+        #help .help-faq{max-width:860px;margin:26px auto 0;text-align:left}
+        #help .help-faq details{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:12px 16px;margin-bottom:10px}
+        #help .help-faq summary{cursor:pointer;font-weight:700}
+        #help .help-faq p{margin:8px 0 0;line-height:1.6;font-size:14px;color:var(--muted,#aab3d6)}
+      </style>
+      <div class="kicker reveal">Помощь с установкой</div>
+      <h2 class="reveal">Как установить Sandi</h2>
+      <p class="sub reveal" style="margin:0 auto">Пошагово для Windows, Android и iPhone. Всё бесплатно; аккаунт и переписка общие на всех устройствах.</p>
+
+      <div class="help-grid">
+        <div class="help-card reveal">
+          <h3>🪟 Windows 10 / 11</h3>
+          <ol>
+            <li>Нажмите <b>«Скачать для Windows»</b> и выберите <b>установщик EXE</b> (рекомендуется), <b>MSI</b> или <b>портативный Sandi.exe</b>.</li>
+            <li>Запустите скачанный файл. Если Windows покажет синее окно SmartScreen — нажмите <b>«Подробнее» → «Выполнить в любом случае»</b> (у Sandi нет платной подписи Microsoft).</li>
+            <li>Установщик поставит Sandi без прав администратора и создаст ярлык. Портативный файл просто запустите — устанавливать ничего не нужно.</li>
+            <li>Войдите по почте (придёт 6-значный код) или по паролю.</li>
+          </ol>
+          <p class="help-note">Системные требования: Windows 10/11, 64-бит. Размер установщика ~115 МБ. Обновление: скачайте новый файл и установите поверх — переписка и вход сохранятся.</p>
+          <div class="cta"><a class="btn primary dl" href="#">Скачать для Windows</a><a class="btn" href="#download">Установщик / MSI / портативный</a></div>
+        </div>
+
+        <div class="help-card reveal">
+          <h3>🤖 Android 6 и новее</h3>
+          <ol>
+            <li>Нажмите <b>«Скачать для Android»</b> — загрузится <code>Sandi.apk</code> (~2,8 МБ).</li>
+            <li>Откройте файл. Если система спросит — разрешите установку из этого источника: <b>Настройки → Безопасность → Установка неизвестных приложений → Разрешить</b> для браузера или файлового менеджера.</li>
+            <li>Если Play Protect предупредит, что приложение не из Play Маркета — нажмите <b>«Установить всё равно»</b> (APK подписан нашим ключом, но не публиковался в Google Play).</li>
+            <li>Откройте Sandi и разрешите уведомления, а для звонков и кружков — микрофон и камеру.</li>
+          </ol>
+          <p class="help-note">Android-версия — это оболочка поверх веб-части Sandi, поэтому все обновления (подарки, скины, галочки, звонки) приходят сразу. Для обновления просто скачайте новый APK и установите поверх старого — данные сохранятся.</p>
+          <div class="cta"><a class="btn primary apk" href="#">Скачать для Android</a><a class="btn" href="app/" target="_blank" rel="noopener">Открыть веб-версию</a></div>
+        </div>
+
+        <div class="help-card reveal">
+          <h3>🍎 iPhone и iPad (iOS 18+)</h3>
+          <ol>
+            <li><b>Способ 1 — AltStore / SideStore (рекомендуется):</b> установите <a href="https://altstore.io/" target="_blank" rel="noopener">AltServer</a> на компьютер, подключите iPhone кабелем и выберите <b>Install AltStore</b> (понадобится бесплатный Apple ID).</li>
+            <li>На iPhone: <b>Настройки → Основные → VPN и управление устройством</b> → доверьте профилю разработчика. Откройте AltStore → <b>Sources → +</b> → вставьте <code>https://floxy1397-ux.github.io/sandi-mes/stores/altstore.json</code> → откройте Sandi → <b>Get / Install</b>.</li>
+            <li><b>Способ 2 — Sideloadly / AltServer:</b> скачайте <code>Sandi.ipa</code> и подпишите его своим Apple ID в <a href="https://sideloadly.io/" target="_blank" rel="noopener">Sideloadly</a> или через AltServer «Sideload .ipa».</li>
+            <li>После установки откройте Sandi и войдите в тот же аккаунт.</li>
+          </ol>
+          <p class="help-note">Бесплатная подпись Apple ID действует <b>7 дней</b> и обновляется через AltStore/SideStore (AltServer должен быть запущен на ПК) или повторной установкой через Sideloadly; одновременно можно держать до 3 приложений. Если AltStore пишет «Не удалось обновить источник» — удалите источник Sandi и добавьте его заново по ссылке выше. Подробнее — в <a href="stores.html">«Где скачать»</a>.</p>
+          <div class="cta"><a class="btn primary ios" href="#">Скачать для iPhone (2.9.0)</a><a class="btn" href="stores.html">AltStore / Sideloadly</a></div>
+        </div>
+      </div>
+
+      <div class="help-faq reveal">
+        <details open><summary>Windows: SmartScreen или антивирус ругается на установщик</summary><p>Это нормально для новых программ без платной цифровой подписи. В окне SmartScreen нажмите «Подробнее» → «Выполнить в любом случае». Файлы Sandi можно проверить на VirusTotal; исходный код открыт на GitHub.</p></details>
+        <details><summary>Android: пишет «В целях безопасности установка неизвестных приложений запрещена»</summary><p>Откройте Настройки → Безопасность (или «Приложения» → «Особый доступ») → «Установка неизвестных приложений» → выберите браузер или файловый менеджер, которым открываете APK → «Разрешить». Затем вернитесь и установите Sandi.</p></details>
+        <details><summary>iPhone: почему 7 дней и как продлить?</summary><p>Бесплатный Apple ID подписывает приложения только на 7 дней — это ограничение Apple, а не Sandi. AltStore/SideStore автоматически продлевает подпись, пока AltServer запущен на компьютере (и телефон в той же сети / по кабелю). Без компьютера можно переустановить через Sideloadly раз в 7 дней; данные и переписка хранятся на сервере и не теряются.</p></details>
+        <details><summary>iPhone: AltStore пишет «The data couldn't be read because it isn't in the correct format»</summary><p>AltStore закэшировал старый ответ источника. Обновите вкладку Sources (потяните вниз); если ошибка осталась — удалите источник Sandi и добавьте заново: <code>https://floxy1397-ux.github.io/sandi-mes/stores/altstore.json</code> (запасной адрес: <code>https://sandi-messenger.netlify.app/stores/altstore.json</code>).</p></details>
+        <details><summary>Как обновить Sandi на всех устройствах?</summary><p>Windows: установите новый установщик поверх старого или замените Sandi.exe. Android: скачайте новый APK и установите поверх. iPhone: AltStore → Sources потянуть вниз → My Apps → Sandi → Update (или установите новый IPA через Sideloadly). Веб-версия обновляется сама. Аккаунт, переписка и подарки остаются на сервере.</p></details>
+        <details><summary>Нужен ли Apple Developer за $99 и App Store?</summary><p>Нет. Sandi для iPhone распространяется бесплатно: AltStore/SideStore и Sideloadly подписывают приложение вашим бесплатным Apple ID. Платный аккаунт нужен только для публикации в App Store и фоновых push-уведомлений — поэтому у Sandi уведомления работают, пока приложение открыто.</p></details>
+        <details><summary>Можно ли пользоваться без установки?</summary><p>Да — откройте «Веб-версию» в браузере (телефон или ПК) или установите её как PWA: в Chrome/Edge — «Установить приложение», в Safari — «Поделиться → На экран Домой».</p></details>
+      </div>
+    </section>
+
+    <section id="news">
     <div class="center">
       <div class="kicker reveal">Что нового</div>
       <h2 class="reveal">История обновлений</h2>
@@ -418,11 +487,11 @@ footer .links{margin:0}
     </div>
     <div class="faq">
       <details class="reveal"><summary>Sandi бесплатный?</summary><p>Да, полностью бесплатный и без рекламы.</p></details>
-      <details class="reveal"><summary>Как установить?</summary><p>Нажмите «Скачать для Windows» и выберите: <b>установщик EXE</b> (рекомендуется), <b>установщик MSI</b> или <b>портативную версию</b> Sandi.exe без установки. Установщик сам создаст ярлык на рабочем столе и в меню «Пуск», а удалить Sandi можно через «Параметры → Приложения» или ярлык удаления. Если Windows покажет предупреждение SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае»: так бывает с новыми программами без платной цифровой подписи.</p></details>
+      <details class="reveal"><summary>Как установить?</summary><p>Нажмите «Скачать для Windows» и выберите: <b>установщик EXE</b> (рекомендуется), <b>установщик MSI</b> или <b>портативную версию</b> Sandi.exe без установки. Пошаговые инструкции для Windows, Android и iPhone — в разделе <a href="#help">«Помощь с установкой»</a>. Пошаговые инструкции для Windows, Android и iPhone — в разделе <a href="#help">«Помощь с установкой»</a>. Пошаговые инструкции для Windows, Android и iPhone — в разделе <a href="#help">«Помощь с установкой»</a>. Установщик сам создаст ярлык на рабочем столе и в меню «Пуск», а удалить Sandi можно через «Параметры → Приложения» или ярлык удаления. Если Windows покажет предупреждение SmartScreen, нажмите «Подробнее» → «Выполнить в любом случае»: так бывает с новыми программами без платной цифровой подписи.</p></details>
       <details class="reveal"><summary>Как обновиться до новой версии?</summary><p>Скачайте Sandi.exe с этого сайта ещё раз и замените старый файл. Переписка хранится на сервере, поэтому ничего не пропадёт, а входить заново не придётся.</p></details>
       <details class="reveal"><summary>Где хранятся мои сообщения?</summary><p>На сервере Sandi, чтобы они были доступны после перезапуска. Пароль хранится только в виде «отпечатка» (хеша), а голосовые и кружки видят только участники переписки.</p></details>
       <details class="reveal"><summary>Есть версия для телефона?</summary><p>Да, есть приложение для Android 6 и новее — для телефонов и планшетов. Скачайте файл Sandi.apk кнопкой «Скачать для Android» и откройте его; если телефон спросит, разрешите установку из этого источника. Аккаунт и переписка те же, что на компьютере.</p></details>
-      <details class="reveal"><summary>А для iPhone и iPad?</summary><p>Да! В версии 2.8.0 для iPhone и iPad — настоящее нативное приложение (SwiftUI), а не веб-оболочка: Liquid Glass на iOS 26/27, анимации как в Telegram, нативные чаты, группы и каналы, подарки с фонами и стилями, ИИ-боты и профиль. Скачайте Sandi.ipa кнопкой «Скачать для iPhone (2.8.0)» и установите через бесплатные AltStore/SideStore (добавьте источник из раздела «Ещё способы установки») или Sideloadly с вашим Apple ID: подпись живёт 7 дней, потом продлевается там же. Нужен iOS 18 и новее; на iOS 26/27 — официальное «жидкое стекло». Звонки, истории, фото/видео, 3D-просмотр подарков и создание ботов открываются в веб-режиме прямо внутри приложения. А ещё Sandi всегда доступен в браузере кнопкой «Веб-версия».</p></details>
+      <details class="reveal"><summary>А для iPhone и iPad?</summary><p>Да! В версии 2.9.0 для iPhone и iPad — настоящее нативное приложение (SwiftUI), полностью без веб-режима: чаты, группы, каналы, звонки, кружки, истории, боты, 3D-подарки, скины для каждого подарка, Liquid Glass на iOS 26/27 и анимации как в Telegram. Установка бесплатная: через AltStore/SideStore (добавьте источник из раздела «Помощь с установкой») или Sideloadly с вашим Apple ID. Нужен iOS 18 и новее; подпись действует 7 дней и продлевается в AltStore. Подробные шаги — в разделе <a href="#help">«Помощь с установкой»</a>.</p></details>
       <details class="reveal"><summary>Что такое веб-версия?</summary><p>Это Sandi прямо в браузере — ничего не нужно скачивать. Тот же аккаунт и те же чаты, что в программе для Windows и на Android: группы, каналы, голосовые, кружки, звонки.</p></details>
       <details class="reveal"><summary>Не приходит код на почту</summary><p>Проверьте папку «Спам». Повторно отправить код можно через минуту.</p></details>
       <details class="reveal"><summary>Как скачать мессенджер Sandi?</summary><p>Нажмите «Скачать для Windows» на этой странице — файл Sandi.exe загрузится сразу. Для Android есть кнопка «Скачать для Android», для iPhone и iPad — «Скачать для iPhone и iPad». А ещё Sandi можно открыть в браузере кнопкой «Веб-версия» — без установки.</p></details>
@@ -435,8 +504,8 @@ footer .links{margin:0}
     <img src="img/logo.png" alt="">
     <h2>Скачать мессенджер Sandi</h2>
     <p class="sub" style="margin:0 auto">Скачайте мессенджер Sandi — установщик EXE, MSI или портативную версию — и напишите друзьям уже через минуту.</p>
-    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android <span class="soon">скоро</span></a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
-    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.5.1</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
+    <div class="cta"><a class="btn primary big dl" href="#">Скачать для Windows</a><a class="btn big apk" href="#">Скачать для Android</a><a class="btn big web" href="app/" target="_blank" rel="noopener">Веб-версия</a><a class="btn big ios" href="#">Скачать для iPhone и iPad</a></div>
+    <div class="req" style="justify-content:center"><span class="ver-now">Версия 2.9.0</span><span>Windows 10 и 11</span><span>Android 6 и новее</span><span>iPhone/iPad — iOS 18+</span><span>Веб-версия в браузере</span><span>Бесплатно</span></div>
       <div class="share-box">
         <div class="qr-wrap" id="qrWrap"><span>QR-код</span></div>
         <div class="share-txt">
@@ -454,7 +523,7 @@ footer .links{margin:0}
     <a class="brand" href="#"><img src="img/logo.png" alt=""><span>SAND<b>I</b></span></a>
     <span>© 2026 Sandi · мессенджер с ИИ-помощником</span>
     <nav class="links" style="display:flex;margin-left:auto">
-      <a href="#features">Возможности</a><a href="#faq">Вопросы</a><a href="stores.html">Где скачать</a><a href="privacy.html">Политика</a><a href="terms.html">Правила</a><a href="#top">Наверх ↑</a>
+      <a href="#features">Возможности</a><a href="#help">Помощь</a><a href="#faq">Вопросы</a><a href="stores.html">Где скачать</a><a href="privacy.html">Политика</a><a href="terms.html">Правила</a><a href="#top">Наверх ↑</a>
     </nav>
   </div>
 </footer>
@@ -487,9 +556,9 @@ footer .links{margin:0}
 // Куда ведёт кнопка «Скачать»: сервер Sandi сразу отдаёт самую новую версию
 // Ссылки на файлы: на своём сервере — локальные, на GitHub Pages — из Releases (задаются window.SANDI_FILES)
 const IS_PAGES = /github\.io$/i.test(location.hostname);
-const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.5.1/";
+const RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.0/";
 // iPhone/iPad — отдельный релиз с нативным приложением 2.8.0
-const IOS_RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.8.0-ios/";
+const IOS_RELEASE = "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.0-ios/";
 const FILES = window.SANDI_FILES || {
   win: RELEASE + "Sandi-Setup.exe",
   msi: RELEASE + "Sandi.msi",
@@ -501,6 +570,7 @@ const DOWNLOAD_URL = FILES.win;
 
 // История версий (как в канале «Новости Sandi»)
 const NEWS = [
+  { v: "2.9.0", d: "26.12.2026", t: "Sandi 2.9.0 — новые вкладки, галочка «Создатель · Администратор», меню подарков и скины для каждого подарка", a: ["Нижняя панель теперь «Чаты · Настройки · Звонки»; истории и ИИ-помощник — над списком чатов (истории уезжают при прокрутке)", "Настройки очищены от пунктов «Контакты», «Новый чат», «Новая группа», «Новый канал» и т.п. — всё это теперь в окне чатов (меню «+»)", "Убраны корона рядом с ником и надпись «Владыка мира» — теперь золотая галочка ✓ и «Создатель · Администратор» (у команды — «Администратор») на всех устройствах", "Нажатие на закреплённые подарки «у ника» открывает меню как в Telegram: крупные подарки, свайп между ними, 3D-просмотр", "Все 208 подарков получили базовые названия без уменьшительно-ласкательных: «Сердце», «Звезда», «Перо», «Капля», «Медведь», «Заяц», «Кот» и т.д.", "14 скинов по-своему переделывают каждый подарок — в iOS, вебе/Android и Windows (2D-карточки, чат, профиль, «у меня», 3D-просмотр)", "В настройках появилась кнопка «Проверить уведомление», а в шапке чатов — колокольчик со счётчиком", "На сайте — новый раздел «Помощь с установкой»: Windows, Android и iPhone по шагам", "Windows: 2.9.0 (Setup.exe, MSI, портативный exe) · Android: 2.9.0 (APK, versionCode 15) · iPhone: 2.9.0 (build 14) · веб — обновлён"] },
   { v: "2.8.0", d: "26.12.2026", t: "iPhone: полностью без веб-режима — всё нативно", a: ["Веб-режим удалён полностью: WebScreen, «полный режим» и все веб-кнопки/ссылки убраны — ни одна функция больше не открывает веб-версию", "Звонки (аудио/видео) нативно: входящие/исходящие, принять/отклонить, mute, громкая связь, камера, журнал звонков; релей Sandi (PCM 16 кГц + JPEG-кадры)", "Кружки (запись с камеры до 60 с) и видео из галереи (до 60 МБ) — отправка и нативный плеер", "Истории: лента, просмотр (фото/видео/текст), добавление и удаление своих", "Редактор ботов: ИИ-мастер (план → правка → создание), ручное создание, редактирование, удаление, токен, команды в чате", "Каналы: публикация постов (текст/фото), реакции, комментарии, редактирование/удаление, просмотры, поиск и вступление", "3D-просмотр подарков (SceneKit: вращение, наклон, автоповорот, блики) и набор голосом (Speech, ru-RU)", "Сохранено всё из 2.7.0: фото/файлы/голосовые/стикеры, настройки, контакты, новый чат, группы/каналы, ИИ, уведомления, профиль, промокоды, снег"] },
   { v: "2.7.0", d: "26.12.2026", t: "iPhone: вложения, голосовые, стикеры и настройки — нативно", a: ["Фото, файлы до 100 МБ, голосовые (запись WAV 16 кГц + play/pause) и стикеры — отправка и отображение в переписке без веба", "Настройки полностью нативные: снег, звук/вибрация, промокод, контакты, новый чат, группы, каналы, ИИ-помощник, уведомления, заблокированные, редактирование профиля (аватар, @username, пароль, витрина)", "Нативные контакты (кто онлайн) и новый чат: поиск людей по @username", "Нативное создание групп (до 50 участников) и каналов (публичный/приватный, @username)", "Нативный ИИ-помощник: вопросы по вашей переписке", "Уведомления в приложении: список, звук и вибрация (пока приложение открыто)", "Веб остался только для звонков (WebRTC), кружков (камера), историй, 3D-подарков, редактора ботов и обоев/темы/языка — раздел «Веб-функции» в настройках"] },
   { v: "2.6.2", d: "26.12.2026", t: "iPhone: все функции старой версии + фиксы", a: ["Настройки с шестерёнкой: снег, промокод, полный режим и все старые разделы (оформление, уведомления, язык, блокировки, профиль, удаление аккаунта)", "Профиль по тапу на аватар/ник в чате и в группе: написать, позвонить, видеозвонок, подарить, заблокировать; для канала — инфо, звук, выйти", "Кнопка звонка в шапке личного чата; «+» в чатах: новый чат/группа/канал, боты, истории, контакты, ИИ-помощник, уведомления, звонки, настройки, полная версия", "Лист «Вложения»: фото/видео/файл, голосовое, кружок, набор голосом, стикеры, команды бота — открываются сразу на нужном действии (выбор файлов теперь работает)", "Нативный снег как в старой версии (отключается в настройках); полный режим «как старая IPA» одним тумблером", "Исправлено: мерцание списка чатов при обновлении, закрытие чата с первого раза, загрузка сообщений при входе, звонки/вложения/внешние ссылки в веб-режиме"] },

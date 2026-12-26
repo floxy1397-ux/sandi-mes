@@ -437,6 +437,12 @@ final class AppModel: ObservableObject {
         if chats != sorted { chats = sorted }
     }
 
+    private func nowISO() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
+
     private func checkChatsError() async -> String? {
         guard let token else { return nil }
         do {

@@ -280,6 +280,7 @@ struct PeerProfileView: View {
                     )
             }
         }
+        .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Sandi.bg)
@@ -1440,7 +1441,7 @@ private struct PeerActionButton: View {
         .disabled(!enabled || loading)
         .sandiGlassCapsule(tint: destructive ? Sandi.danger.opacity(0.14) : tint.opacity(0.14), interactive: true)
         .opacity(enabled ? 1 : 0.5)
-        .accessibilityLabel(title)
+        .accessibilityLabel(Text(title))
     }
 }
 

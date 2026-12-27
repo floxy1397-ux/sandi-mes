@@ -58,6 +58,15 @@
       ],
       "versions": [
         {
+          "version": "2.9.2",
+          "buildVersion": "16",
+          "date": "2026-12-27",
+          "localizedDescription": "Исходящий звонок теперь слышно: гудки 425 Гц, пока ждём ответа (iPhone, Windows); входящий на iPhone — новый рингтон (три сигнала 880/660 Гц) + вибрация; в веб/Android гудки были. Гудки/рингтон останавливаются при ответе/отмене/таймауте. Всё из 2.9.0/2.9.1: панель «Чаты · Настройки · Звонки», истории и ИИ над чатами, витрина подарков «у ника» на всех устройствах, золотая галочка «Создатель · Администратор», 208 подарков с базовыми названиями и 14 скинов, фоновая доставка звонков/уведомлений и офлайн-звонки.",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.2-ios/Sandi.ipa",
+          "size": 48458176,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.9.1",
           "buildVersion": "15",
           "date": "2026-12-26",
@@ -101,15 +110,6 @@
           "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.6.2-ios/Sandi.ipa",
           "size": 45758727,
           "minOSVersion": "18.0"
-        },
-        {
-          "version": "2.6.1",
-          "buildVersion": "10",
-          "date": "2026-12-26",
-          "localizedDescription": "Исправление 2.6.0: стеклянный таб-бар больше не растягивается на весь экран — чаты снова видны, вкладки внизу. Остальное как в 2.6.0: Liquid Glass на iOS 26/27, анимации как в Telegram, нативные чаты/группы/каналы, подарки, боты, профиль; звонки/истории/медиа/3D/создание ботов — в веб-режиме.",
-          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.6.1-ios/Sandi.ipa",
-          "size": 45374117,
-          "minOSVersion": "18.0"
         }
       ],
       "appPermissions": {
@@ -123,6 +123,16 @@
     }
   ],
   "news": [
+    {
+      "title": "Sandi 2.9.2 — гудки при звонке и рингтон",
+      "identifier": "sandi-ios-2-9-2",
+      "caption": "Гудки исходящего вызова («туу… туу…»), новый рингтон входящего на iPhone, гудки в Windows; всё из 2.9.0/2.9.1.",
+      "date": "2026-12-27",
+      "tintColor": "#5B6CFF",
+      "notify": true,
+      "url": "https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.9.2-ios",
+      "appID": "app.sandi.messenger"
+    },
     {
       "title": "Sandi 2.9.1 для iPhone — звонки и уведомления в фоне, проверка звонка и уведомлений",
       "identifier": "sandi-ios-2-9-1",

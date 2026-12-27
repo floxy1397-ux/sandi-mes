@@ -1318,6 +1318,16 @@ struct VoiceRecorderSheet: View {
         isRecording && elapsed >= 1.0
     }
 
+    /// Лист в «мёртвом» состоянии: не идёт подготовка, не идёт запись, ошибки нет
+    /// (так выглядел экран, если SwiftUI переиспользовал состояние после отмены).
+    private var isDead: Bool {
+        !isStarting && !isRecording && errorText == nil && !handedOff
+    }
+
+    private var deadMessage: String {
+        "Запись не запустилась. Нажмите «Повторить»; если не поможет — проверьте Настройки → Sandi → Микрофон и закройте другие приложения с микрофоном."
+    }
+
     var body: some View {
         ZStack {
             SandiBackground()
@@ -1326,6 +1336,10 @@ struct VoiceRecorderSheet: View {
                 if let errorText {
                     Spacer(minLength: 8)
                     errorContent(errorText)
+                    Spacer(minLength: 8)
+                } else if isDead {
+                    Spacer(minLength: 8)
+                    errorContent(deadMessage)
                     Spacer(minLength: 8)
                 } else {
                     Spacer(minLength: 8)
@@ -1343,6 +1357,7 @@ struct VoiceRecorderSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Sandi.bg)
         .task {
+            resetForAppearance()
             await startRecording()
         }
         .onAppear {
@@ -1475,6 +1490,10 @@ struct VoiceRecorderSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 300)
+            PrimaryButton(title: "Повторить", systemImage: "arrow.clockwise") {
+                retryRecording()
+            }
+            .frame(maxWidth: 240)
             if message.contains("Настройк") {
                 SoftButton(title: "Открыть Настройки", systemImage: "gear") {
                     openSystemSettings()
@@ -1496,6 +1515,38 @@ struct VoiceRecorderSheet: View {
     }
 
     // MARK: Запись
+
+    /// Сброс состояния при появлении листа: SwiftUI может переиспользовать @State между
+    /// показами, и тогда старый `closed`/`didAttemptStart` не даёт записи начаться.
+    private func resetForAppearance() {
+        if let rec = recorder, rec.isRecording { rec.stop() }
+        recorder = nil
+        closed = false
+        didAttemptStart = false
+        handedOff = false
+        errorText = nil
+        elapsed = 0
+        isStarting = true
+        isRecording = false
+        sessionActive = false
+        fileURL = nil
+    }
+
+    /// Ручной повтор из ошибки/«мёртвого» состояния.
+    private func retryRecording() {
+        if let rec = recorder, rec.isRecording { rec.stop() }
+        recorder = nil
+        endSession()
+        closed = false
+        didAttemptStart = false
+        handedOff = false
+        errorText = nil
+        elapsed = 0
+        isStarting = true
+        isRecording = false
+        sessionActive = false
+        Task { await startRecording() }
+    }
 
     /// Запрос доступа к микрофону с таймаутом: если системный запрос почему-то не показывается,
     /// не висим вечно в «Подготовке микрофона…», а показываем ошибку и кнопку «Открыть Настройки».

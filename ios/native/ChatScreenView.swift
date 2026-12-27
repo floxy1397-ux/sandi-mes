@@ -14,6 +14,10 @@ struct ChatScreenView: View {
     @State private var error: String?
     @State private var atBottom = true
     @State private var activeSheet: ChatSheet?
+    /// Новая идентичность листа при каждом открытии: SwiftUI не переиспользует состояние
+    /// (иначе после отмены/сворачивания кружок мог навсегда застрять в «Готовим камеру…»,
+    /// а голосовое — открыться в мёртвом состоянии 00:00).
+    @State private var sheetToken = UUID()
     @State private var photoItem: PhotosPickerItem?
     @State private var showPhotoPicker = false
     @State private var videoItem: PhotosPickerItem?
@@ -58,6 +62,7 @@ struct ChatScreenView: View {
             }
         }
         .sheet(item: $activeSheet) { sheet in
+            Group {
             switch sheet {
             case .profile(let peer):
                 PeerProfileView(target: peer).environmentObject(model)
@@ -74,16 +79,16 @@ struct ChatScreenView: View {
             case .attach:
                 ChatAttachSheet(isBot: target.subtitle == "бот", isChannel: isChannel) { kind in
                     activeSheet = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                         switch kind {
                         case "photo": showPhotoPicker = true
                         case "video": showVideoPicker = true
                         case "file": showFileImporter = true
-                        case "voice": activeSheet = .voice
-                        case "sticker": activeSheet = .stickers
-                        case "circle": activeSheet = .circle
-                        case "dictate": activeSheet = .dictate
-                        case "cmd": activeSheet = .botCommands
+                        case "voice": sheetToken = UUID(); activeSheet = .voice
+                        case "sticker": sheetToken = UUID(); activeSheet = .stickers
+                        case "circle": sheetToken = UUID(); activeSheet = .circle
+                        case "dictate": sheetToken = UUID(); activeSheet = .dictate
+                        case "cmd": sheetToken = UUID(); activeSheet = .botCommands
                         default: break
                         }
                     }
@@ -136,6 +141,8 @@ struct ChatScreenView: View {
             case .botStudio:
                 BotStudioView().environmentObject(model)
             }
+            }
+            .id(sheetToken)
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
@@ -374,7 +381,7 @@ struct ChatScreenView: View {
                     .sandiGlass(Circle())
             } else {
                 GlassIconButton(systemName: "plus", size: 40) {
-                    activeSheet = .attach
+                    sheetToken = UUID(); activeSheet = .attach
                 }
             }
             HStack(alignment: .bottom, spacing: 6) {
@@ -391,7 +398,7 @@ struct ChatScreenView: View {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trimmed.isEmpty {
                         // Микрофон: голосовые, кружки, набор голосом и стикеры — в листе вложений.
-                        activeSheet = .attach
+                        sheetToken = UUID(); activeSheet = .attach
                     } else {
                         sendText()
                     }

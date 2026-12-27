@@ -1301,6 +1301,20 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
 
     @MainActor
     func start() async {
+        if started {
+            // Повторное появление листа/переиспользованное состояние: прошлая попытка уже не живёт,
+            // сбрасываем её, иначе «Готовим камеру…» висит вечно.
+            prepareTimeoutTask?.cancel()
+            prepareTimeoutTask = nil
+            stopTimer()
+            stopSessionAndAudio()
+            isStopping = false
+            didStartRecording = false
+            pendingStopElapsed = 0
+            hint = nil
+            cancelled = false
+            started = false
+        }
         guard !started else { return }
         started = true
         phase = .preparing
@@ -1803,6 +1817,22 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
         recordingURL = nil
         stopSessionAndAudio()
     }
+
+    /// Ручной повтор из ошибки: сбрасывает прошлую попытку и запускает камеру заново.
+    func retry() {
+        prepareTimeoutTask?.cancel()
+        prepareTimeoutTask = nil
+        stopTimer()
+        stopSessionAndAudio()
+        isStopping = false
+        didStartRecording = false
+        pendingStopElapsed = 0
+        hint = nil
+        started = false
+        cancelled = false
+        phase = .preparing
+        Task { @MainActor [weak self] in await self?.start() }
+    }
 }
 
 // MARK: - Превью камеры (private)
@@ -2147,6 +2177,10 @@ struct CircleRecorderSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 300)
+            PrimaryButton(title: "Повторить", systemImage: "arrow.clockwise") {
+                controller.retry()
+            }
+            .frame(maxWidth: 240)
             if message.contains("Настройк") {
                 SoftButton(title: "Открыть Настройки", systemImage: "gear") {
                     if let url = URL(string: UIApplication.openSettingsURLString) {

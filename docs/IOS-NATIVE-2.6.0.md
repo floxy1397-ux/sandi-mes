@@ -57,6 +57,14 @@
 - Исправления: `ChatScreenView` — `sheetToken = UUID()` на каждое открытие + `Group{...}.id(sheetToken)`; `attach` delay 0.45s; `VoiceRecorderSheet` — `resetForAppearance()` в `.task`, `isDead`/`deadMessage`, кнопка «Повторить» (`retryRecording`), ошибка вместо мёртвого экрана; `CircleRecorderController.start()` сбрасывает прошлую попытку при `started`, `retry()`; в ошибках обеих — «Повторить» (+ «Открыть Настройки»); сохранены таймауты 20 с из 2.9.3.
 - Сборка: ios.yml #83 успех; IPA 48 470 008 б, SHA-256 `6D3370FF184E288AFAA5E0A54C0A658A03F485C5ECFB90CF54F7165FC2E62028`, 2.9.4/18. Релиз `v2.9.4-ios` id 499427411, ассет 951637827; AltStore 2.9.4 build 18; сайт/«Где скачать» iPhone 2.9.4 (Windows/Android 2.9.2); канал #59 (pinned); Netlify по-прежнему заблокирован → Pages. На устройстве не проверено; владельцу: установить 2.9.4, свайпнуть Sandi и открыть заново, проверить голосовое (красная точка/таймер) и кружок (превью/«Записать» либо ошибка через 20 с), при повторении прислать версию/экран/статус камеры в других приложениях.
 
+
+
+**2.9.5 (27.12, 18:37) — Оформление на iPhone: цвета и свои обои чата:**
+- Вопрос владельца: «где функция изменения цветов оформления и своих обоев?» — на iPhone нативного «Оформления» не было (в 2.9.0 настройки чистили, порт так и не сделали); в веб/Android — Настройки → Оформление (тема, цвета, стекло, анимации, обои+своё фото, размер текста, язык), в Windows — тема/цвета логотипа.
+- Новый `AppearanceNative.swift` (495 стр.): `SandiLook` (UserDefaults `sandi.look.c1/c2/c3/wall/rev`; своё фото → Application Support/Sandi/wallpaper.jpg, уменьшение до 1600 px, JPEG 0.82; 10 палитр; 4 пресета обоев; сброс), `ChatWallpaperView` (фон в чате: пресет/своё фото + затемнение), `AppearanceView` (экран «Оформление»: превью, палитры, 2 ColorPicker, обои, «Свои обои» PhotosPicker, «Без обоев», сброс, заметка). `Color.hexString`.
+- `Core.swift`: Sandi.accent/accent2/accent3 и accentGradient/bubbleOut/brandGradient теперь динамические из SandiLook; свечения `SandiBackground` — accent/accent2/accent3. `AppModel.appearanceRevision` (@Published) — тик перерисовки. `SettingsView`: строка «Оформление» в «Внешний вид и уведомления» + sheet `AppearanceView`. `ChatScreenView`: `ChatWallpaperView()` первым слоем в ZStack. Тёмная тема; светлая/стекло/анимации/размер текста/язык — web.
+- Сборка: alt #12 успех; IPA 48 571 966 б, SHA-256 `731100C99A938AA69C01E1E6846F6E22941B53F3E275497567E71B5D98B83821`, 2.9.5/19. Релиз `v2.9.5-ios` id 499696950, ассет 952948442; AltStore 2.9.5 build 19; сайт/«Где скачать» iPhone 2.9.5 (Windows/Android 2.9.2); канал #60 (pinned); Netlify по-прежнему на лимите → Pages. На устройстве не проверено — владельцу: установить, Настройки → Оформление, выбрать цвета/обои, открыть чат; если где-то цвета не обновились — прислать экран.
+
 ---
 
 ## 0. 2.8.0 — полностью без веб-режима (26.12.2026, build 13)

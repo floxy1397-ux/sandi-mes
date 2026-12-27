@@ -58,6 +58,15 @@
       ],
       "versions": [
         {
+          "version": "2.9.5",
+          "buildVersion": "19",
+          "date": "2026-12-27",
+          "localizedDescription": "На iPhone появилось Оформление: 10 палитр + два своих цвета (ColorPicker) меняют акцентные кнопки/пузыри/иконки/фон; обои чата — 4 пресета + своё фото из галереи (до 1600 px) + «Без обоев»; сброс. Хранится на устройстве. Светлая тема/стекло/анимации/размер текста/язык — в веб-версии; Windows — тема/цвета логотипа. Включает 2.9.0–2.9.4.",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.5-ios/Sandi.ipa",
+          "size": 48571966,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.9.4",
           "buildVersion": "18",
           "date": "2026-12-27",
@@ -101,15 +110,6 @@
           "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.0-ios/Sandi.ipa",
           "size": 48374617,
           "minOSVersion": "18.0"
-        },
-        {
-          "version": "2.8.0",
-          "buildVersion": "13",
-          "date": "2026-12-26",
-          "localizedDescription": "Полностью без веб-режима: нативные звонки (аудио/видео), кружки и видео, истории, редактор ботов, каналы (посты/реакции/комментарии), 3D-просмотр подарков, набор голосом; всё из 2.7.0 (фото/файлы/голосовые/стикеры, настройки, контакты, новый чат, группы/каналы, ИИ, уведомления, профиль, промокоды, снег).",
-          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.8.0-ios/Sandi.ipa",
-          "size": 48121225,
-          "minOSVersion": "18.0"
         }
       ],
       "appPermissions": {
@@ -123,6 +123,16 @@
     }
   ],
   "news": [
+    {
+      "title": "Sandi 2.9.5 для iPhone — Оформление: цвета и свои обои чата",
+      "identifier": "sandi-ios-2-9-5",
+      "caption": "Настройки → Оформление: 10 палитр + свои цвета, 4 пресета обоев + своё фото из галереи, сброс; цвета акцента по всему приложению, обои в чатах.",
+      "date": "2026-12-27",
+      "tintColor": "#5B6CFF",
+      "notify": true,
+      "url": "https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.9.5-ios",
+      "appID": "app.sandi.messenger"
+    },
     {
       "title": "Sandi 2.9.4 для iPhone — восстановление кружка и голосового",
       "identifier": "sandi-ios-2-9-4",

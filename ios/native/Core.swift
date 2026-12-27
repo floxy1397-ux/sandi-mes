@@ -7,8 +7,8 @@ import Security
 enum SandiConfig {
     /// Публичный сервер Sandi (тот же, что у Windows-клиента и веб-версии).
     static let server = "https://entail-corned-sympathy.ngrok-free.dev"
-    static let appVersion = "2.9.4"
-    static let appBuild = "18"
+    static let appVersion = "2.9.5"
+    static let appBuild = "19"
 }
 
 // MARK: - Цвета Sandi
@@ -42,16 +42,17 @@ enum Sandi {
     static let text = Color(hex: "F2F4FF")
     static let muted = Color(hex: "9AA3C7")
     static let faint = Color(hex: "6E77A0")
-    static let accent = Color(hex: "5B6CFF")
-    static let accent2 = Color(hex: "9A6BFF")
-    static let accent3 = Color(hex: "38BDF8")
+    // Цвета акцента теперь настраиваются в «Настройки → Оформление» (SandiLook).
+    static var accent: Color { Color(hex: SandiLook.c1) }
+    static var accent2: Color { Color(hex: SandiLook.c2) }
+    static var accent3: Color { Color(hex: SandiLook.c3) }
     static let danger = Color(hex: "FF5C6C")
     static let success = Color(hex: "34D399")
     static let gold = Color(hex: "F7C948")
 
-    static let accentGradient = LinearGradient(colors: [accent, accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let bubbleOut = LinearGradient(colors: [Color(hex: "4F5DFF"), Color(hex: "7C5CFF")], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let brandGradient = LinearGradient(colors: [Color(hex: "5B6CFF"), Color(hex: "B06BFF"), Color(hex: "FF6BA8")], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static var accentGradient: LinearGradient { LinearGradient(colors: [accent, accent2], startPoint: .topLeading, endPoint: .bottomTrailing) }
+    static var bubbleOut: LinearGradient { LinearGradient(colors: [accent, accent2], startPoint: .topLeading, endPoint: .bottomTrailing) }
+    static var brandGradient: LinearGradient { LinearGradient(colors: [accent, accent2, Color(hex: "FF6BA8")], startPoint: .topLeading, endPoint: .bottomTrailing) }
 
     static func rarityColor(_ rarity: String) -> Color {
         let r = rarity.lowercased()
@@ -199,17 +200,17 @@ struct SandiBackground: View {
             ZStack {
                 LinearGradient(colors: [Sandi.bg, Sandi.bg2, Color(hex: "0B0F22")], startPoint: .top, endPoint: .bottom)
                 Circle()
-                    .fill(Color(hex: "4F5DFF").opacity(0.42))
+                    .fill(Sandi.accent.opacity(0.42))
                     .frame(width: w * 0.95, height: w * 0.95)
                     .blur(radius: 90)
                     .offset(x: -w * 0.25 + phase * 24, y: -h * 0.28 + phase * 18)
                 Circle()
-                    .fill(Color(hex: "A855F7").opacity(0.34))
+                    .fill(Sandi.accent2.opacity(0.34))
                     .frame(width: w * 0.85, height: w * 0.85)
                     .blur(radius: 100)
                     .offset(x: w * 0.35 - phase * 20, y: h * 0.10 - phase * 16)
                 Circle()
-                    .fill(Color(hex: "38BDF8").opacity(0.20))
+                    .fill(Sandi.accent3.opacity(0.20))
                     .frame(width: w * 0.7, height: w * 0.7)
                     .blur(radius: 110)
                     .offset(x: -w * 0.1, y: h * 0.55 + phase * 14)

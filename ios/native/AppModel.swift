@@ -21,6 +21,9 @@ final class AppModel: ObservableObject {
     // Навигация
     @Published var tab: AppTab = .chats
     @Published var path: [Route] = []
+    /// Тик смены оформления: @Published заставляет экраны с model перерисоваться
+    /// и подхватить новые Sandi.accent/accent2/accent3 и обои чата.
+    @Published var appearanceRevision = 0
 
     // Данные
     @Published var chats: [ChatEntry] = []

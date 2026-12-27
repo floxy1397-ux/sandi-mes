@@ -21,6 +21,7 @@ struct SettingsView: View {
     @State private var appeared = false
     @State private var notifDeniedAlert = false
     @State private var callTestNote: String?
+    @State private var showAppearance = false
 
     private var username: String {
         (model.me?.username ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,6 +58,11 @@ struct SettingsView: View {
                     }
 
                     section("Внешний вид и уведомления", subtitle: "Нативные настройки приложения") {
+                        SettingsActionRow(icon: "paintpalette.fill", title: "Оформление", subtitle: "Цвета, обои чата, своё фото", tint: Sandi.accent2) {
+                            Haptics.selection()
+                            showAppearance = true
+                        }
+                        SettingsRowDivider()
                         SettingsToggleRow(icon: "snowflake", title: "Снег в чатах", subtitle: "Как в старой версии Sandi", tint: Sandi.accent3, isOn: $snowOn)
                         SettingsRowDivider()
                         SettingsToggleRow(icon: "speaker.wave.2.fill", title: "Звук новых сообщений", subtitle: "Короткий сигнал при входящем", tint: Sandi.accent, isOn: $notifySound)
@@ -168,6 +174,9 @@ struct SettingsView: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Вы сможете снова войти с тем же email. Переписка, подарки и боты останутся на сервере.")
+        }
+        .sheet(isPresented: $showAppearance) {
+            AppearanceView().environmentObject(model)
         }
         .onAppear { appeared = true }
     }

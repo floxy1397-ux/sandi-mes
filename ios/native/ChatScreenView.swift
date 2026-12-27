@@ -37,6 +37,7 @@ struct ChatScreenView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
+            ChatWallpaperView()
             content
             header
         }

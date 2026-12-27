@@ -65,6 +65,12 @@
 - `Core.swift`: Sandi.accent/accent2/accent3 и accentGradient/bubbleOut/brandGradient теперь динамические из SandiLook; свечения `SandiBackground` — accent/accent2/accent3. `AppModel.appearanceRevision` (@Published) — тик перерисовки. `SettingsView`: строка «Оформление» в «Внешний вид и уведомления» + sheet `AppearanceView`. `ChatScreenView`: `ChatWallpaperView()` первым слоем в ZStack. Тёмная тема; светлая/стекло/анимации/размер текста/язык — web.
 - Сборка: alt #12 успех; IPA 48 571 966 б, SHA-256 `731100C99A938AA69C01E1E6846F6E22941B53F3E275497567E71B5D98B83821`, 2.9.5/19. Релиз `v2.9.5-ios` id 499696950, ассет 952948442; AltStore 2.9.5 build 19; сайт/«Где скачать» iPhone 2.9.5 (Windows/Android 2.9.2); канал #60 (pinned); Netlify по-прежнему на лимите → Pages. На устройстве не проверено — владельцу: установить, Настройки → Оформление, выбрать цвета/обои, открыть чат; если где-то цвета не обновились — прислать экран.
 
+
+
+**2.9.6 (27.12, 22:46) — «Готово» в Оформлении после выбора своих обоев:**
+- Владелец: после выбора «Свои обои» обои применяются, но кнопка «Готово» не закрывает экран. Причина: `@Environment(\.dismiss)` после `PhotosPicker` иногда остаётся привязан к пикеру. Фикс: `AppearanceView` получает `@Binding var isPresented` от `SettingsView`; общий `close()` сбрасывает `showPhotoPicker=false`, `photoItem=nil`, ставит `isPresented=false` и вызывает `dismiss()`; `PhotosPicker`-хендлер также гасит `showPhotoPicker`; добавлена нижняя кнопка «Готово» (PrimaryButton).
+- Сборка alt #13 успех; IPA 48 573 126 б, SHA-256 `500A34CE0A02B510A0EAE2B2BF5709D1A87A3E762959A461F3EAD88AE6BC0648`, 2.9.6/20. Релиз `v2.9.6-ios` id 499935123, ассет 954080847; AltStore 2.9.6 build 20; сайт/страница «Где скачать» iPhone 2.9.6 (Windows/Android 2.9.2); канал #61 (pinned); Pages 2.9.6. Netlify по-прежнему 2.9.1 (кредиты); AltStore/SideStore -20970. Открыто: проверка кнопки на устройстве; Windows 2.9.5 с обоями и Android 2.9.5 — по запросу.
+
 ---
 
 ## 0. 2.8.0 — полностью без веб-режима (26.12.2026, build 13)

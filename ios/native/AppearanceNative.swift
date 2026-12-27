@@ -192,6 +192,9 @@ struct ChatWallpaperView: View {
 // MARK: - Экран «Оформление»
 
 struct AppearanceView: View {
+    /// Явный биндинг закрытия: после PhotosPicker `@Environment(\.dismiss)` иногда «залипает»
+    /// на пикере и не закрывает лист «Оформление» — поэтому родитель передаёт свой флаг.
+    @Binding var isPresented: Bool
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -246,6 +249,7 @@ struct AppearanceView: View {
                     model.showToast("Не удалось сохранить обои", icon: "exclamationmark.triangle.fill", color: Sandi.danger)
                 }
                 photoItem = nil
+                showPhotoPicker = false
             }
         }
         .onAppear {
@@ -255,6 +259,15 @@ struct AppearanceView: View {
     }
 
     // MARK: Шапка
+
+    /// Закрыть «Оформление»: и через биндинг родителя, и через dismiss (что сработает).
+    private func close() {
+        Haptics.light()
+        showPhotoPicker = false
+        photoItem = nil
+        isPresented = false
+        dismiss()
+    }
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -268,7 +281,7 @@ struct AppearanceView: View {
                 Text("Цвета и обои чата").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(Sandi.muted)
             }
             Spacer(minLength: 0)
-            SoftButton(title: "Готово", systemImage: "checkmark", tint: Sandi.text) { dismiss() }
+            SoftButton(title: "Готово", systemImage: "checkmark", tint: Sandi.text) { close() }
                 .frame(width: 112)
         }
         .padding(.top, 4)
@@ -459,6 +472,9 @@ struct AppearanceView: View {
 
     private var footerNote: some View {
         VStack(alignment: .leading, spacing: 10) {
+            PrimaryButton(title: "Готово", systemImage: "checkmark") {
+                close()
+            }
             Button {
                 Haptics.medium()
                 SandiLook.reset()

@@ -176,7 +176,7 @@ struct SettingsView: View {
             Text("Вы сможете снова войти с тем же email. Переписка, подарки и боты останутся на сервере.")
         }
         .sheet(isPresented: $showAppearance) {
-            AppearanceView().environmentObject(model)
+            AppearanceView(isPresented: $showAppearance).environmentObject(model)
         }
         .onAppear { appeared = true }
     }

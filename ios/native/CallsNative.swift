@@ -1047,22 +1047,31 @@ final class CallCenter: ObservableObject {
         }
     }
 
-    /// Цикл рингтона входящего: вибрация + системный звук каждые ~2 с, пока `phase == .incoming`.
+    /// Рингтон входящего: сгенерированный тон (`CallTonePlayer`) + вибрация каждые ~2 с,
+    /// пока `phase == .incoming`.
     private func startRingLoop() {
         stopRingLoop()
+        CallTonePlayer.shared.start(.ringtone)
         ringTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self, self.phase == .incoming else { break }
                 Haptics.medium()
-                AudioServicesPlaySystemSound(1007)
                 _ = try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
     }
 
+    /// Гудки исходящего вызова («туу… туу…»), пока ждём ответа (`phase == .outgoing`).
+    private func startRingbackLoop() {
+        stopRingLoop()
+        CallTonePlayer.shared.start(.ringback)
+    }
+
+    /// Останавливает рингтон и гудки. Вызывается при принятии, отмене, ошибке, таймауте и сбросе.
     private func stopRingLoop() {
         ringTask?.cancel()
         ringTask = nil
+        CallTonePlayer.shared.stop()
     }
 
     private func rememberHandledCall(_ id: String) {
@@ -1091,6 +1100,8 @@ final class CallCenter: ObservableObject {
         if cleanToken.isEmpty {
             authToken = nil
             if phase != .idle { end() }
+            testCallTask?.cancel()
+            testCallTask = nil
             signal.disconnect()
             connected = false
             return
@@ -1098,12 +1109,19 @@ final class CallCenter: ObservableObject {
 
         let tokenChanged = (authToken != cleanToken)
         authToken = cleanToken
-        if tokenChanged, phase != .idle { end() }
+        if tokenChanged {
+            if phase != .idle { end() }
+            // Отложенный проверочный звонок не должен сработать уже под другим аккаунтом.
+            testCallTask?.cancel()
+            testCallTask = nil
+        }
         signal.connect(token: cleanToken)
     }
 
     /// Штатное отключение (выход из аккаунта, истечение сессии).
     func disconnect() {
+        testCallTask?.cancel()
+        testCallTask = nil
         if phase != .idle { end() }
         signal.disconnect()
         connected = false
@@ -1138,6 +1156,9 @@ final class CallCenter: ObservableObject {
 
         Haptics.light()
         prepareCall(peer: target, video: video, incomingVideo: video, newPhase: .outgoing)
+        // Гудки «туу… туу…», пока собеседник не ответит; остановятся в accept/handleAccepted/
+        // failBeforeStart/finishWithNotice/resetCall (все они зовут cancelTimers → stopRingLoop).
+        startRingbackLoop()
         let attempt = callAttempt
         guard connected, signal.isConnected else {
             failBeforeStart("Нет связи с сервером Sandi. Попробуйте ещё раз.")
@@ -1217,10 +1238,10 @@ final class CallCenter: ObservableObject {
             return
         }
 
-        // Запоминаем id до уведомления: опрос /calls не пришлёт по нему «Пропущенный звонок».
-        rememberHandledCall(id)
         Haptics.medium()
         prepareCall(peer: from, video: wantsVideo, incomingVideo: wantsVideo, newPhase: .incoming)
+        // Запоминаем id: опрос /calls не пришлёт по нему «Пропущенный звонок» повторно.
+        rememberHandledCall(id)
         callId = id
         statusText = wantsVideo ? "Входящий видеозвонок" : "Входящий звонок"
         UIApplication.shared.isIdleTimerDisabled = true
@@ -1346,6 +1367,7 @@ final class CallCenter: ObservableObject {
         }
         guard phase == .outgoing, callId == id, connectedAt == nil else { return }
         cancelCallTimeout()
+        stopRingLoop() // собеседник ответил — гудки долой, дальше медиа
         phase = .active
         connectedAt = Date()
         errorText = nil

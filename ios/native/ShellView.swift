@@ -74,6 +74,7 @@ struct RootView: View {
     // MARK: - Маршрут тапа по уведомлению
 
     /// Забрать отложенный маршрут (если тап пришёл до готовности UI) и открыть нужный экран.
+    @MainActor
     private func handlePendingRoute() {
         guard let route = NotificationRuntime.shared.consumePendingRoute() else { return }
         RootView.apply(route, to: model)

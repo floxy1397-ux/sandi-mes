@@ -57,7 +57,7 @@ final class AppModel: ObservableObject {
 
     /// Источник последнего уведомления по чату: чтобы фоновый опрос `/alerts/wait`
     /// и поллинг списка чатов не дублировали друг друга.
-    enum NoticeSource {
+    enum NoticeSource: Equatable {
         case chatPoll
         case alertPoll
         case other
@@ -340,12 +340,15 @@ final class AppModel: ObservableObject {
     /// Запуск long-poll `/alerts/wait` и опроса `/calls`. Безопасно вызывать повторно.
     /// Требует token + username; при свёрнутом приложении дополнительно поднимает keep-alive.
     func startBackgroundServices() {
-        guard token != nil, let username = me?.username, !username.isEmpty else { return }
+        guard token != nil, !(me?.username ?? "").isEmpty else { return }
         NotificationRuntime.shared.configure()
         BackgroundAlertPoller.shared.start(model: self)
-        // Если вход/загрузка завершились, когда приложение уже в фоне, — сразу держим процесс живым.
         if UIApplication.shared.applicationState != .active {
+            // Вход/загрузка завершились, когда приложение уже в фоне, — сразу держим процесс живым.
             BackgroundKeepAlive.shared.start()
+        } else {
+            // Приложение открыто: счётчик на иконке больше не актуален.
+            NotificationRuntime.shared.clearBadge()
         }
     }
 
@@ -358,7 +361,7 @@ final class AppModel: ObservableObject {
     /// `/alerts/wait` и `/calls`, не дожидаясь long-poll/15-секундного таймера.
     func onAppForeground() async {
         NotificationRuntime.shared.clearBadge()
-        guard token != nil, let username = me?.username, !username.isEmpty else { return }
+        guard token != nil, !(me?.username ?? "").isEmpty else { return }
         if !BackgroundAlertPoller.shared.isRunning {
             startBackgroundServices()
         }
@@ -750,8 +753,13 @@ final class AppModel: ObservableObject {
         notices.insert(InAppNotice(title: title, text: preview, date: date, target: target), at: 0)
         if notices.count > 120 { notices.removeLast(notices.count - 120) }
         // Запоминаем, какой источник показал уведомление по чату (для дедупликации с поллингом списка).
+        // Если по чату уже уведомляет фоновый опрос, «прочие» уведомления (например, пропущенный звонок)
+        // не перетирают этот признак — иначе поллинг списка продублировал бы сообщение.
         if let target {
-            noticeSourceByKey[target.key] = (date, source)
+            let existing = noticeSourceByKey[target.key]
+            if !(source == .other && existing?.source == .alertPoll) {
+                noticeSourceByKey[target.key] = (date, source)
+            }
             if noticeSourceByKey.count > 200 {
                 let cutoff = Date().addingTimeInterval(-90)
                 noticeSourceByKey = noticeSourceByKey.filter { $0.value.date > cutoff }

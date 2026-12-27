@@ -1,6 +1,6 @@
 import Foundation
 import UIKit
-import Combine
+import SwiftUI
 import UserNotifications
 import AVFoundation
 import AudioToolbox
@@ -110,10 +110,21 @@ final class NotificationRuntime: NSObject, UNUserNotificationCenterDelegate, Obs
         }
     }
 
+    /// На симуляторе не показываем системный запрос при старте: он перекрыл бы QA-скриншоты
+    /// (`ios-sim.yml`). Там разрешение запрашивается по кнопке «Проверить уведомление»
+    /// (`ensureAuthorized`) или при `SANDI_QA_NOTIF=1`.
+    private var shouldAutoRequestAuthorization: Bool {
+        #if targetEnvironment(simulator)
+        return ProcessInfo.processInfo.environment["SANDI_QA_NOTIF"] == "1"
+        #else
+        return true
+        #endif
+    }
+
     private func prepareAuthorization() async {
         let center = UNUserNotificationCenter.current()
         var settings = await center.notificationSettings()
-        if settings.authorizationStatus == .notDetermined {
+        if shouldAutoRequestAuthorization, settings.authorizationStatus == .notDetermined {
             let asked = UserDefaults.standard.bool(forKey: Keys.authAsked)
             if !asked {
                 UserDefaults.standard.set(true, forKey: Keys.authAsked)
@@ -258,7 +269,14 @@ final class NotificationRuntime: NSObject, UNUserNotificationCenterDelegate, Obs
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         // Баннер и звук даже в foreground — это нужно для проверки уведомлений/звонков.
-        completionHandler([.banner, .sound, .list])
+        // UIKit требует вызывать completion-handler на главном потоке (иначе возможен краш
+        // «Call must be made on main thread» при обновлении снапшота), поэтому подстраховываемся.
+        let options: UNNotificationPresentationOptions = [.banner, .sound, .list]
+        if Thread.isMainThread {
+            completionHandler(options)
+        } else {
+            DispatchQueue.main.async { completionHandler(options) }
+        }
     }
 
     nonisolated func userNotificationCenter(
@@ -271,7 +289,12 @@ final class NotificationRuntime: NSObject, UNUserNotificationCenterDelegate, Obs
         let key = info["key"] as? String
         let username = info["username"] as? String
         let title = info["title"] as? String
-        completionHandler()
+        // completion-handler — на главном потоке; разбор тапа — на MainActor.
+        if Thread.isMainThread {
+            completionHandler()
+        } else {
+            DispatchQueue.main.async { completionHandler() }
+        }
         Task { @MainActor in
             NotificationRuntime.shared.didReceiveTap(kind: kind, key: key, username: username, title: title)
         }
@@ -289,7 +312,8 @@ final class NotificationRuntime: NSObject, UNUserNotificationCenterDelegate, Obs
 ///   • не меняет категорию `.playAndRecord` (идёт запись голосового) — играет под текущей категорией;
 ///   • `stop()` деактивирует сессию только если мы её держали, нет звонка и категория не `.playAndRecord`;
 ///   • на `sandi.call.ended` (если приложение в фоне) и на `sandi.native.media.willStartRecording`
-///     корректно отпускает/возобновляет silent-player; раз в 2.5 с проверяет, что он ещё играет.
+///     корректно отпускает/возобновляет silent-player; раз в 2 с проверяет, что он ещё играет
+///     (медиа-плееры и запись могут деактивировать сессию — тогда silent-player поднимается заново).
 @MainActor
 final class BackgroundKeepAlive {
     static let shared = BackgroundKeepAlive()
@@ -301,6 +325,8 @@ final class BackgroundKeepAlive {
     private var resumeTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var lastCallEndedAt: Date?
+    /// Когда начиналась запись голосового (не звонок): пока она может идти, не меняем `.playAndRecord`.
+    private var lastRecordingStartAt: Date?
 
     private init() {
         let nc = NotificationCenter.default
@@ -319,10 +345,6 @@ final class BackgroundKeepAlive {
                 self?.handleInterruption(note)
             }
         })
-    }
-
-    deinit {
-        for o in observers { NotificationCenter.default.removeObserver(o) }
     }
 
     // MARK: Публичное управление
@@ -362,6 +384,11 @@ final class BackgroundKeepAlive {
 
     /// Звонок/запись забирает аудиосессию: останавливаем silent-player, но сессию не трогаем.
     private func releaseForMedia() {
+        // Если это не звонок (нет активного разговора), значит началась запись голосового:
+        // запоминаем время, чтобы не сменить категорию `.playAndRecord` посреди записи.
+        if !isCallMediaBusy {
+            lastRecordingStartAt = Date()
+        }
         player?.stop()
         player = nil
         ownsSession = false
@@ -386,27 +413,34 @@ final class BackgroundKeepAlive {
         monitorTask?.cancel()
         monitorTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                _ = try? await Task.sleep(nanoseconds: 2_500_000_000)
+                _ = try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled, let self else { return }
                 self.monitorTick()
             }
         }
     }
 
+    /// Идёт ли сейчас разговор, который сам держит аудиосессию (микрофон/динамик).
+    /// Длящийся дозвон (`.incoming`/`.outgoing`, медиа ещё не запущено) сюда не входит:
+    /// в фоне silent-player как раз помогает дожить до ответа/таймаута.
+    private var isCallMediaBusy: Bool {
+        let center = CallCenter.shared
+        return center.isActive && center.connectedAt != nil
+    }
+
     private func monitorTick() {
         guard desired else { return }
         guard UIApplication.shared.applicationState != .active else { return }
-        guard !CallCenter.shared.isBusy else { return }
+        guard !isCallMediaBusy else { return }
         if let player, player.isPlaying { return }
         ensurePlaying(forceCategory: false)
     }
 
-    /// Запускает/перезапускает тихий плеер, если приложение в фоне и идёт не звонок.
+    /// Запускает/перезапускает тихий плеер, если приложение в фоне и идёт не разговор.
     private func ensurePlaying(forceCategory: Bool) {
         guard desired else { return }
         guard UIApplication.shared.applicationState != .active else { return }
-        let center = CallCenter.shared
-        guard !center.isBusy else { return }
+        guard !isCallMediaBusy else { return }
 
         if let player {
             if player.isPlaying { return }
@@ -419,16 +453,21 @@ final class BackgroundKeepAlive {
         // `.playAndRecord` бывает от записи голосового или от только что завершённого звонка.
         // Меняем категорию, только если уверены, что запись не идёт (после звонка / по явному запросу);
         // иначе играем под текущей категорией — запись не прерывается.
+        // Если категория уже `.playback` (например, играет голосовое), не трогаем её: смена options
+        // может прервать воспроизведение; silent-player просто подключается к той же сессии.
         let canChangeCategory = forceCategory || justEndedCall || session.category != .playAndRecord
+        // Запись голосового может идти до ~2 минут; в это время категорию не трогаем даже после звонка.
+        let recordingRecently = lastRecordingStartAt.map { Date().timeIntervalSince($0) < 150 } ?? false
+        let recordingInProgress = session.category == .playAndRecord && recordingRecently
         do {
-            if canChangeCategory {
+            if canChangeCategory, session.category != .playback, !recordingInProgress {
                 try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             }
             try session.setActive(true)
             let p = try makePlayer()
             p.numberOfLoops = -1
             p.volume = 0.001
-            p.prepareToPlay()
+            _ = p.prepareToPlay()
             _ = p.play()
             player = p
             ownsSession = true
@@ -535,13 +574,13 @@ final class BackgroundAlertPoller {
 
     // MARK: Модели ответов сервера
 
-    private struct AlertWaitResponse: Decodable {
+    private struct AlertWaitResponse: Decodable, Sendable {
         let last: Int64
         let items: [AlertItem]
     }
 
     /// `Alerts.Item` (Program.cs:3971): id, key, title, text, seen.
-    private struct AlertItem: Decodable {
+    private struct AlertItem: Decodable, Sendable {
         let id: Int64
         let key: String
         let title: String
@@ -549,7 +588,7 @@ final class BackgroundAlertPoller {
     }
 
     /// Ответ `GET /calls` (Program.cs:675–696).
-    private struct BackgroundCallEntry: Decodable {
+    private struct BackgroundCallEntry: Decodable, Sendable {
         let id: String
         let video: Bool
         let startedAt: String
@@ -564,7 +603,7 @@ final class BackgroundAlertPoller {
 
     /// Запуск после входа/`loadAll` (когда есть token + username). Повторный вызов безопасен.
     func start(model: AppModel) {
-        guard model.token != nil, let user = model.me?.username, !user.isEmpty else { return }
+        guard model.token != nil, !(model.me?.username ?? "").isEmpty else { return }
         self.model = model
         if started {
             pollNow()
@@ -631,7 +670,9 @@ final class BackgroundAlertPoller {
             alertWake = false
             let after = last
 
-            let fetch = Task { try await BackgroundAlertPoller.fetchAlerts(after: after, token: token) }
+            let fetch: Task<AlertWaitResponse, Error> = Task { @MainActor in
+                try await BackgroundAlertPoller.fetchAlerts(after: after, token: token)
+            }
             if gen == generation { alertFetch = fetch }
             let response: AlertWaitResponse
             do {
@@ -738,7 +779,9 @@ final class BackgroundAlertPoller {
             guard currentOwner() == owner else { break }
             callsWake = false
 
-            let fetch = Task { try await BackgroundAlertPoller.fetchCalls(token: token) }
+            let fetch: Task<[BackgroundCallEntry], Error> = Task { @MainActor in
+                try await BackgroundAlertPoller.fetchCalls(token: token)
+            }
             if gen == generation { callsFetch = fetch }
             let rows: [BackgroundCallEntry]
             do {
@@ -802,12 +845,12 @@ final class BackgroundAlertPoller {
         let media = item.video ? "видео" : "аудио"
         let target = ChatTarget(kind: .dm(user), title: "@" + user, subtitle: "Sandi")
         let active = UIApplication.shared.applicationState == .active
-        let openChat = currentOpenChatKey(model) == target.key
         let snd = (UserDefaults.standard.object(forKey: "sandi.notifySound") as? Bool) ?? true
         let vib = (UserDefaults.standard.object(forKey: "sandi.notifyHaptics") as? Bool) ?? true
 
         if active {
-            if openChat { return }
+            // Пропущенный звонок показываем всегда (даже если открыт чат с этим человеком):
+            // в самом чате факт пропущенного звонка не виден.
             model.addNotice("Пропущенный звонок", "@\(user) · \(media)", target: target, source: .other)
             if snd { AudioServicesPlaySystemSound(1007) }
             if vib { Haptics.medium() }

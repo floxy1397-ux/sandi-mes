@@ -1290,9 +1290,11 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
     private var started = false
     private var cancelled = false
     private var handedOff = false
+    private var prepareTimeoutTask: Task<Void, Never>?
 
     deinit {
         timer?.invalidate()
+        prepareTimeoutTask?.cancel()
     }
 
     // MARK: Запуск и разрешения
@@ -1303,6 +1305,17 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
         started = true
         phase = .preparing
         hint = nil
+        // Гудки/рингтон (CallTonePlayer) могли держать аудиосессию — отпускаем перед камерой.
+        CallTonePlayer.shared.stop()
+        // Страховка от вечного «Готовим камеру…»: если камера/разрешение не поднялись за 20 с,
+        // показываем понятную ошибку с кнопкой «Открыть Настройки», а не крутим спиннер бесконечно.
+        prepareTimeoutTask?.cancel()
+        prepareTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled, let self, self.phase == .preparing else { return }
+            self.cancelled = true
+            self.fail("Камера не запустилась за 20 секунд. Проверьте доступ: Настройки → Sandi → Камера; закройте другие приложения с камерой и попробуйте снова.")
+        }
         let cameraGranted = await Self.requestAccess(.video)
         guard !cancelled, !Task.isCancelled else { return }
         guard cameraGranted else {
@@ -1357,11 +1370,16 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
             if self.cancelled { return }
 
             let audioSession = AVAudioSession.sharedInstance()
+            // Отпускаем сессию от прошлых звуков (гудки/keep-alive/плеер), затем включаем запись;
+            // при ошибке пробуем ещё раз после явной деактивации.
+            try? audioSession.setActive(false, options: [.notifyOthersOnDeactivation])
             do {
                 try audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
                 try audioSession.setActive(true)
             } catch {
-                // Не критично: попробуем записать хотя бы видео (без звука), если аудиосессию не отдали.
+                try? audioSession.setActive(false, options: [.notifyOthersOnDeactivation])
+                try? audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
+                try? audioSession.setActive(true)
             }
 
             session.beginConfiguration()
@@ -1434,6 +1452,8 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
                 guard let self, !self.cancelled, !self.handedOff else { return }
                 self.cameraPosition = position
                 self.canFlipCamera = canFlip
+                self.prepareTimeoutTask?.cancel()
+                self.prepareTimeoutTask = nil
                 if case .preparing = self.phase {
                     self.phase = .ready
                 }
@@ -1738,6 +1758,8 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
     }
 
     private func fail(_ message: String) {
+        prepareTimeoutTask?.cancel()
+        prepareTimeoutTask = nil
         stopTimer()
         isStopping = false
         didStartRecording = false
@@ -1769,6 +1791,8 @@ private final class CircleRecorderController: NSObject, ObservableObject, AVCapt
     func cancel() {
         guard !cancelled else { return }
         cancelled = true
+        prepareTimeoutTask?.cancel()
+        prepareTimeoutTask = nil
         stopTimer()
         isStopping = false
         didStartRecording = false
@@ -2123,6 +2147,14 @@ struct CircleRecorderSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 300)
+            if message.contains("Настройк") {
+                SoftButton(title: "Открыть Настройки", systemImage: "gear") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .frame(maxWidth: 240)
+            }
             PrimaryButton(title: "Закрыть", systemImage: "xmark") {
                 cancelAndClose()
             }

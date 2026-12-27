@@ -7,8 +7,8 @@ import Security
 enum SandiConfig {
     /// Публичный сервер Sandi (тот же, что у Windows-клиента и веб-версии).
     static let server = "https://entail-corned-sympathy.ngrok-free.dev"
-    static let appVersion = "2.9.2"
-    static let appBuild = "16"
+    static let appVersion = "2.9.3"
+    static let appBuild = "17"
 }
 
 // MARK: - Цвета Sandi

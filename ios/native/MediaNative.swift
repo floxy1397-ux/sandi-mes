@@ -419,8 +419,17 @@ private enum NativeAudioSessionCoordinator {
             try session.setActive(true)
             return true
         } catch {
-            recording = false
-            return false
+            // Сессию могли не отпустить прошлые гудки/плеер/keep-alive или прервать — пробуем ещё раз,
+            // предварительно деактивировав её.
+            try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+            do {
+                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+                try session.setActive(true)
+                return true
+            } catch {
+                recording = false
+                return false
+            }
         }
     }
 
@@ -1466,6 +1475,12 @@ struct VoiceRecorderSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 300)
+            if message.contains("Настройк") {
+                SoftButton(title: "Открыть Настройки", systemImage: "gear") {
+                    openSystemSettings()
+                }
+                .frame(maxWidth: 240)
+            }
             PrimaryButton(title: "Закрыть", systemImage: "xmark") {
                 closeAfterError()
             }
@@ -1474,7 +1489,28 @@ struct VoiceRecorderSheet: View {
         }
     }
 
+    private func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+
     // MARK: Запись
+
+    /// Запрос доступа к микрофону с таймаутом: если системный запрос почему-то не показывается,
+    /// не висим вечно в «Подготовке микрофона…», а показываем ошибку и кнопку «Открыть Настройки».
+    private func requestMicPermission() async -> Bool {
+        await withTaskGroup(of: Bool?.self) { group in
+            group.addTask { await AVAudioApplication.requestRecordPermission() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? false
+        }
+    }
 
     private func startRecording() async {
         guard !didAttemptStart, !closed else { return }
@@ -1482,12 +1518,26 @@ struct VoiceRecorderSheet: View {
         isStarting = true
         errorText = nil
 
-        let granted = await AVAudioApplication.requestRecordPermission()
+        // Сначала смотрим статус: если доступ уже запрещён, не ждём системный запрос,
+        // а сразу показываем понятную ошибку с кнопкой «Открыть Настройки».
+        let micStatus = AVAudioApplication.shared.recordPermission
+        if micStatus == .denied {
+            fail("Микрофон запрещён. Включите доступ: Настройки → Sandi → Микрофон, затем вернитесь и попробуйте снова.")
+            return
+        }
+        let granted: Bool
+        if micStatus == .granted {
+            granted = true
+        } else {
+            granted = await requestMicPermission()
+        }
         guard !closed, !Task.isCancelled else { return }
         guard granted else {
             fail("Микрофон недоступен. Разрешите доступ в Настройках → Sandi → Микрофон и попробуйте снова.")
             return
         }
+        // Гудки/рингтон (CallTonePlayer) могли держать аудиосессию — отпускаем её перед записью.
+        CallTonePlayer.shared.stop()
         guard NativeAudioSessionCoordinator.beginRecording() else {
             fail("Не удалось включить микрофон. Проверьте, что он не занят другим приложением, и попробуйте ещё раз.")
             return

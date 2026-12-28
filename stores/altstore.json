@@ -58,6 +58,15 @@
       ],
       "versions": [
         {
+          "version": "2.9.7",
+          "buildVersion": "21",
+          "date": "2026-12-28",
+          "localizedDescription": "Адвент-календарь: с 28 декабря по 1 января у каждого пользователя (включая создателя) кнопка на экране чатов; 5 дверей (28,29,30,31 дек и 1 янв); 40% подарок ценностью ≤400 scoins, 60% коины 20–100; каждая дверь один раз, пропущенные можно открыть до 1 января; подарок в «Моих подарках», коины на балансе. Включает 2.9.0–2.9.6.",
+          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.7-ios/Sandi.ipa",
+          "size": 48669441,
+          "minOSVersion": "18.0"
+        },
+        {
           "version": "2.9.6",
           "buildVersion": "20",
           "date": "2026-12-27",
@@ -101,15 +110,6 @@
           "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.2-ios/Sandi.ipa",
           "size": 48458176,
           "minOSVersion": "18.0"
-        },
-        {
-          "version": "2.9.1",
-          "buildVersion": "15",
-          "date": "2026-12-26",
-          "localizedDescription": "Фоновая доставка: пока Sandi запущен (свёрнут/экран выключен), входящие звонки приходят с системным уведомлением и рингтоном, сообщения — с уведомлением. Пропущенные звонки и непрочитанные сохраняются на сервере. В настройках — «Проверить уведомление» и «Проверить звонок»/«Проверить видеозвонок» (Sandi Тест, без сети). Без APNs при полностью закрытом приложении доставка в реальном времени невозможна — уведомление придёт при следующем открытии. Всё из 2.9.0: панель «Чаты · Настройки · Звонки», истории и ИИ над чатами, золотая галочка «Создатель · Администратор», меню подарков «у ника», базовые названия и скины для каждого подарка.",
-          "downloadURL": "https://github.com/floxy1397-ux/sandi-mes/releases/download/v2.9.1-ios/Sandi.ipa",
-          "size": 48450644,
-          "minOSVersion": "18.0"
         }
       ],
       "appPermissions": {
@@ -123,6 +123,16 @@
     }
   ],
   "news": [
+    {
+      "title": "Sandi 2.9.7 для iPhone — Адвент-календарь",
+      "identifier": "sandi-ios-2-9-7",
+      "caption": "Адвент-календарь 28.12–01.01: 5 дверей, подарок ≤400 scoins (включая создателя) или коины 20–100; догон; кнопка на чатах.",
+      "date": "2026-12-28",
+      "tintColor": "#5B6CFF",
+      "notify": true,
+      "url": "https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.9.7-ios",
+      "appID": "app.sandi.messenger"
+    },
     {
       "title": "Sandi 2.9.6 для iPhone — «Готово» в Оформлении после своих обоев",
       "identifier": "sandi-ios-2-9-6",
@@ -201,16 +211,6 @@
       "tintColor": "#5B6CFF",
       "notify": true,
       "url": "https://github.com/floxy1397-ux/sandi-mes/releases/tag/v2.8.0-ios",
-      "appID": "app.sandi.messenger"
-    },
-    {
-      "title": "Sandi 2.7.0 для iPhone — нативные вложения, настройки и общение",
-      "identifier": "sandi-ios-2-7-0",
-      "caption": "Фото, файлы, голосовые и стикеры — нативно. Настройки без веба, контакты, новый чат, группы и каналы, ИИ-помощник, уведомления, редактирование профиля. Веб — только для звонков, кружков, историй, 3D, ботов и обоев.",
-      "date": "2026-12-26",
-      "tintColor": "#5B6CFF",
-      "notify": true,
-      "url": "https://floxy1397-ux.github.io/sandi-mes/stores.html",
       "appID": "app.sandi.messenger"
     }
   ]

@@ -21,6 +21,11 @@ struct ChatListView: View {
             VStack(spacing: 8) {
                 if search.isEmpty {
                     VStack(spacing: 8) {
+                        if model.advent?.active == true {
+                            AdventBannerButton(unopened: model.advent?.unopened ?? 0) {
+                                activeSheet = .advent
+                            }
+                        }
                         ChatsStoriesStrip(
                             onOpen: { name in activeSheet = (name == nil ? .stories : .storiesFor(name ?? "")) },
                             onAdd: { activeSheet = .addStory },
@@ -114,6 +119,8 @@ struct ChatListView: View {
                 CreateChannelView().environmentObject(model)
             case .ai:
                 AIAssistantView().environmentObject(model)
+            case .advent:
+                AdventView().environmentObject(model)
             case .notifications:
                 NotificationsView().environmentObject(model)
             case .blocked:
@@ -135,11 +142,13 @@ struct ChatListView: View {
             }
         }
         .task {
+            await model.loadAdvent()
             if model.chats.isEmpty { await model.refreshChats() }
         }
         .onAppear {
             // Вернулись из чата/настроек — тихо обновляем список (в чате поллинг списка на паузе).
             if !model.chats.isEmpty { Task { await model.refreshChats() } }
+            Task { await model.loadAdvent() }
         }
     }
 
@@ -357,7 +366,7 @@ struct ChatRow: View {
 private enum ListSheet: Identifiable {
     case settings
     case profile(PeerTarget)
-    case contacts, newChat, createGroup, createChannel, ai, notifications, blocked, editProfile, stories, storiesFor(String), addStory, calls, channelSearch, botStudio
+    case contacts, newChat, createGroup, createChannel, ai, advent, notifications, blocked, editProfile, stories, storiesFor(String), addStory, calls, channelSearch, botStudio
 
     var id: String {
         switch self {
@@ -368,6 +377,7 @@ private enum ListSheet: Identifiable {
         case .createGroup: return "createGroup"
         case .createChannel: return "createChannel"
         case .ai: return "ai"
+        case .advent: return "advent"
         case .notifications: return "notifications"
         case .blocked: return "blocked"
         case .editProfile: return "editProfile"

@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published var chatsError: String?
     @Published var coins = 0
     @Published var infinite = false
+    /// Адвент-календарь: статус с /advent (кнопка на чатах видна только когда active).
+    @Published var advent: AdventSummary?
     @Published var commission = 20
     @Published var gifts: [GiftDef] = []
     @Published var backdrops: [BackdropDef] = []
@@ -319,7 +321,7 @@ final class AppModel: ObservableObject {
         me = nil
         path.removeAll()
         tab = .chats
-        chats = []; gifts = []; myGifts = []; backdrops = []; skins = []; bots = []; coins = 0; infinite = false
+        chats = []; gifts = []; myGifts = []; backdrops = []; skins = []; bots = []; coins = 0; infinite = false; advent = nil
         badgeOwner = nil; badgeDevelopers = []; badgeManagers = []; badgeChannels = []
         needUsername = false; authError = nil; offlineError = nil
         Keychain.clear()
@@ -334,6 +336,7 @@ final class AppModel: ObservableObject {
         await refreshChats()
         await loadCoins()
         await loadMyGifts()
+        await loadAdvent()
         // После входа/загрузки данных запускаем фоновую доставку: /alerts/wait + опрос пропущенных /calls.
         startBackgroundServices()
     }
@@ -369,6 +372,7 @@ final class AppModel: ObservableObject {
             startBackgroundServices()
         }
         BackgroundAlertPoller.shared.pollNow()
+        await loadAdvent()
     }
 
     // MARK: - Бейджи (владелец/администраторы)
@@ -618,6 +622,16 @@ final class AppModel: ObservableObject {
         await loadMyGifts()
         if let t = token, let m: Me = try? await API.request("GET", "/me", token: t) { me = m }
         await refreshChats()
+    }
+
+    // MARK: - Адвент-календарь
+
+    /// Статус адвент-календаря (кнопка на чатах + шит). Тихо: при ошибке просто не показываем кнопку.
+    func loadAdvent() async {
+        guard let token else { advent = nil; return }
+        if let s: AdventSummary = try? await API.request("GET", "/advent", token: token) {
+            advent = s
+        }
     }
 
     // MARK: - Подарки
